@@ -158,6 +158,7 @@ extension Agent {
                         category: .transfer
                     ))
                     #endif
+                    context.langTool.logger?.error("Agent transfer failed")
                     throw AgentError("error: " + error.localizedDescription)
                 }
             }
@@ -217,6 +218,7 @@ extension Agent {
                 category: .execution
             ))
             #endif
+            context.langTool.logger?.error("Agent execution failed")
             context.eventHandler(.completed(agent: name, result: error.localizedDescription, is_error: true))
             throw AgentError("agent: \(name) - error: " + error.localizedDescription)
         }

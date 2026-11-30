@@ -162,6 +162,17 @@ public enum RichResultDiagnostics {
         case o3
         case o3_mini = "o3-mini"
         case o4_mini = "o4-mini"
+        case claude_opus_4_7 = "claude-opus-4-7"
+        case claude_opus_4_8 = "claude-opus-4-8"
+        case claude_opus_5 = "claude-opus-5"
+        case claude_sonnet_5 = "claude-sonnet-5"
+        case claude_fable_5 = "claude-fable-5"
+        case claude_mythos_5 = "claude-mythos-5"
+        case claude_fable_5_1 = "claude-fable-5-1"
+        case claude_mythos_5_1 = "claude-mythos-5-1"
+        case claude_opus_5_5 = "claude-opus-5-5"
+        case claude_sonnet_5_5 = "claude-sonnet-5-5"
+        case claude_haiku_5_5 = "claude-haiku-5-5"
         case claude_opus_4_6 = "claude-opus-4-6"
         case claude_sonnet_4_6 = "claude-sonnet-4-6"
         case claude_opus_4_5 = "claude-opus-4-5"
@@ -276,6 +287,17 @@ public enum RichResultDiagnostics {
             "o3-mini": .o3_mini,
             "o4-mini": .o4_mini,
             // Anthropic
+            "claude-opus-4-7": .claude_opus_4_7,
+            "claude-opus-4-8": .claude_opus_4_8,
+            "claude-opus-5": .claude_opus_5,
+            "claude-sonnet-5": .claude_sonnet_5,
+            "claude-fable-5": .claude_fable_5,
+            "claude-mythos-5": .claude_mythos_5,
+            "claude-fable-5-1": .claude_fable_5_1,
+            "claude-mythos-5-1": .claude_mythos_5_1,
+            "claude-opus-5-5": .claude_opus_5_5,
+            "claude-sonnet-5-5": .claude_sonnet_5_5,
+            "claude-haiku-5-5": .claude_haiku_5_5,
             "claude-opus-4-6": .claude_opus_4_6,
             "claude-opus-4-6-20260205": .claude_opus_4_6,
             "claude-sonnet-4-6": .claude_sonnet_4_6,
