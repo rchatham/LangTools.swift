@@ -37,7 +37,7 @@ let package = Package(
         .executable(name: "langtools-agent-deploy", targets: ["langtools-agent-deploy"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/rchatham/JSON.swift.git", from: "1.0.4"),
+        .package(name: "JSON.swift", path: "external/JSON.swift"),
         .package(url: "https://github.com/argmaxinc/WhisperKit.git", from: "0.18.0"),
         // HMAC for signing webhook deliveries; re-exports CryptoKit on Apple platforms.
         .package(url: "https://github.com/apple/swift-crypto.git", "3.0.0"..<"5.0.0"),
