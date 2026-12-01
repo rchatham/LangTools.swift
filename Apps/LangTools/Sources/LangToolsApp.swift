@@ -231,6 +231,8 @@ final class ChatHistoryEnvironment: ObservableObject {
         let storage: any ChatHistoryStorage
         if isFixture {
             storage = InMemoryChatHistoryStorage()
+        } else if SampleHistory.isRequested {
+            storage = SampleHistory.makeStorage()
         } else {
             do {
                 storage = try SwiftDataChatHistoryStorage(location: .applicationSupport(directory: "LangToolsApp"))
@@ -244,6 +246,53 @@ final class ChatHistoryEnvironment: ObservableObject {
             exporter: ChatHistoryExporter(appName: "LangTools")
         )
         return ChatHistoryEnvironment(library: library, storageError: storageError, isFixture: isFixture)
+    }
+}
+
+/// A few stored conversations in memory, for UI tests and screenshots.
+/// Debug builds use it when launched with `-sampleHistory`; the real store
+/// is never opened.
+enum SampleHistory {
+    static let launchArgument = "-sampleHistory"
+
+    static var isRequested: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains(launchArgument)
+        #else
+        false
+        #endif
+    }
+
+    @MainActor
+    static func makeStorage(now: Date = Date()) -> InMemoryChatHistoryStorage {
+        let storage = InMemoryChatHistoryStorage()
+        let conversations: [(title: String, hoursAgo: Double, turns: [(Chat.Role, String)])] = [
+            ("Weekend trip ideas", 2, [
+                (.user, "Where should I go for a weekend near Lisbon?"),
+                (.assistant, "Sintra for palaces and forest walks, or Cascais for the coast. Both are under an hour by train."),
+                (.user, "Which is better in the rain?"),
+                (.assistant, "Sintra. The palaces are indoors, and the mist suits the hills."),
+            ]),
+            ("Sourdough starter", 26, [
+                (.user, "My starter isn't rising. What should I check?"),
+                (.assistant, "Feed it at a 1:1:1 ratio twice a day and keep it somewhere warm, around 24 to 26 °C."),
+            ]),
+            ("Swift concurrency notes", 24 * 6, [
+                (.user, "When should I use an actor instead of a lock?"),
+                (.assistant, "Use an actor when callers can await and the state has several related fields. Keep a lock for small synchronous critical sections."),
+            ]),
+        ]
+        for conversation in conversations {
+            let start = now.addingTimeInterval(-conversation.hoursAgo * 3600)
+            let messages = conversation.turns.enumerated().map { index, turn in
+                Message(role: turn.0, contentType: .string(turn.1), createdAt: start.addingTimeInterval(Double(index) * 30))
+            }
+            _ = try? storage.importConversation(
+                ConversationDraft(title: conversation.title, createdAt: start, updatedAt: messages.last?.createdAt),
+                messages: messages
+            )
+        }
+        return storage
     }
 }
 

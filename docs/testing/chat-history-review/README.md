@@ -1,13 +1,34 @@
-# ChatHistory review screenshots (2026-11-19)
+# ChatHistory review media
 
-iOS Simulator, iPhone 17 Pro, iOS 26.3.1. The stores hold the conversations Botsworth imported from its committed legacy fixture (`LegacyChatStoreV1`), so both apps show the same records.
+Screenshots and video of the LangTools app's chat history, produced by the UI tests in
+`Apps/LangTools/Tests/LangToolsAppUITests/LangToolsAppUITests.swift` on an iPhone 17 Pro
+simulator (iOS 26.3.1). The tests launch the app with `-sampleHistory`, which gives it three
+sample conversations in memory, so no real store, account or network is involved.
 
-- `launch-new-chat-light.png`, `launch-new-chat-dark.png`: on iPhone the LangTools app opens on a new chat, with History at the top left.
-- `history-sheet-light.png`, `history-sheet-dark.png`: History opens as a sheet over the chat (`ChatHistoryListView`, `.stack` style). "Botsworth" is that bot's main thread; the demo app lists every conversation (`ConversationQuery.all`).
-- `opened-from-history-light.png`: picking a conversation closes the sheet and opens it, with its agent row and card fallback restored.
-- `conversation-light.png`: the same conversation from the earlier layout, where the app opened on the list.
-- `settings-history-single-form.png`: `ChatHistorySettingsView` in this branch's single-form iOS settings, where each custom tab is a `Section`.
-- `settings-history-submenu-light.png`, `settings-history-submenu-dark.png`: the same view in the iOS settings submenus from `feature/botsworth-helper-launch`, captured in Botsworth.
-- `settings-history-before-fix.png`: before `5e54df9`. The view nested its own `Form` in the host's `Form` and collapsed to a clipped header.
+![The app opens on a new chat, History opens as a sheet, and picking a conversation opens it](launch-and-history.gif)
 
-Not captured: macOS.
+`launch-and-history.mp4` is the same recording as a video.
+
+| File | Shows | Test |
+|---|---|---|
+| `launch-new-chat-light.png`, `-dark.png` | The app opens on a new chat, with History at the top left. | `testOpensOnNewChatAndBrowsesHistory` |
+| `history-sheet-light.png`, `-dark.png` | History opens as a sheet over the chat. | same |
+| `opened-from-history-light.png`, `-dark.png` | Picking a conversation closes the sheet and opens it. | same |
+| `settings-history-light.png` | The History section of Settings, with the retention picker. | `testHistorySettingsShowRetention` |
+
+## Regenerating
+
+```bash
+swift build --package-path cli --product langtools
+xcodebuild test -workspace LangTools.xcworkspace -scheme LangToolsAppUITests \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -skipMacroValidation -skipPackagePluginValidation -parallel-testing-enabled NO \
+  -only-testing:LangToolsAppUITests/LangToolsAppUITests/testOpensOnNewChatAndBrowsesHistory \
+  -only-testing:LangToolsAppUITests/LangToolsAppUITests/testHistorySettingsShowRetention \
+  -resultBundlePath /tmp/LangToolsHistory.xcresult
+xcrun xcresulttool export attachments --path /tmp/LangToolsHistory.xcresult --output-path /tmp/LangToolsHistory
+```
+
+The export holds the named screenshots and Xcode's screen recording of each test. Copy them over
+the files here, so old captures are replaced. For the dark set, run
+`xcrun simctl ui <udid> appearance dark` first. iPad and macOS layouts are not captured.
