@@ -127,6 +127,12 @@ xcodebuild -project Apps/LangTools/LangTools.xcodeproj -scheme LangToolsAppUITes
   -resultBundlePath /tmp/LangToolsLaunch.xcresult test CODE_SIGNING_ALLOWED=NO
 ```
 
+`testOpensOnNewChatAndBrowsesHistory` and `testHistorySettingsShowRetention` cover chat history:
+the app opens on a new chat, History opens over it, and Settings shows the retention picker.
+They launch with `-sampleHistory` (Debug only), which uses three in-memory sample conversations
+instead of the real store. Their screenshots and video are in
+[`docs/testing/chat-history-review`](../../docs/testing/chat-history-review/README.md).
+
 Promotion validation: macOS and iOS Simulator builds passed; 326 core tests (five
 skipped locally: one Ollama Cloud smoke test and four opt-in tool-argument benchmarks),
 223 app package tests, the simulator identity test, and simulator UI smoke test passed.
