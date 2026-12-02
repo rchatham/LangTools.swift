@@ -141,8 +141,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/rchatham/SystemOne.swift.git",
       "state" : {
-        "revision" : "84ea30c237b9a32d954567e7f576a75a81d90125",
-        "version" : "0.3.0"
+        "revision" : "da48923360ba5c40daf33597ab870dc51e5fb36b",
+        "version" : "0.3.1"
       }
     },
     {
