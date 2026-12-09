@@ -25,6 +25,8 @@ public enum AccountLoginError: LocalizedError, Equatable {
     case noLoginInProgress
     case missingStoredSession(AccountLoginProvider)
     case sessionExchangeFailed(String)
+    /// Nothing answered at the LangTools Helper's address.
+    case helperNotRunning
 
     public var errorDescription: String? {
         switch self {
@@ -54,6 +56,8 @@ public enum AccountLoginError: LocalizedError, Equatable {
             return "No stored \(provider.displayName) account session was found."
         case .sessionExchangeFailed(let message):
             return message
+        case .helperNotRunning:
+            return HelperIdentity.notRunningDescription
         }
     }
 }

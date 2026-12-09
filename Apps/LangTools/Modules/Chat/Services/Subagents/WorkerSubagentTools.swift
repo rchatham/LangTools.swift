@@ -150,6 +150,9 @@ public final class WorkerSubagentTools: ObservableObject {
             registered = Dictionary(uniqueKeysWithValues: configurations.map { ($0.id, $0.displayName) })
             self.subagents = accepted
             self.problems = problems
+        } catch let error as URLError where error.code == .cannotConnectToHost || error.code == .networkConnectionLost || error.code == .timedOut {
+            // Nothing answered: say so plainly rather than show the URL loading error.
+            self.problems = [HelperIdentity.notRunningMessage]
         } catch {
             self.problems = [error.localizedDescription]
         }
@@ -239,6 +242,7 @@ public struct WorkerSubagentsSettingsBox: View {
                     }
                     .disabled(tools.isRefreshing)
                 }
+                HelperStatusRow()
                 Text(tools.subagents.isEmpty
                      ? "None yet. Add definitions to ~/.config/langtools-agent/subagents/ on this Mac, with the LangTools Helper running."
                      : "From the LangTools Helper: \(tools.subagents.map(\.toolName).joined(separator: ", ")). Turn each on or off above.")
