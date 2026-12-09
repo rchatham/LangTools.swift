@@ -1269,6 +1269,57 @@ final class MessageServiceConversationTests: XCTestCase {
         try await next.waitForCompletion()
     }
 
+    func testSystemPromptAdditionIsAppendedOnlyWhenTheHostSetsOne() throws {
+        let service = try makeService(networkClient: OverlappingNetworkStub())
+        let base = service.systemMessage()
+
+        service.systemPromptAddition = { nil }
+        XCTAssertEqual(service.systemMessage(), base)
+        service.systemPromptAddition = { "  \n " }
+        XCTAssertEqual(service.systemMessage(), base)
+        service.systemPromptAddition = { "Host rule." }
+        XCTAssertEqual(service.systemMessage(), base + "\n\nHost rule.")
+    }
+
+    func testAssistantTextTransformShapesStreamedTextShownAndSentAsHistory() async throws {
+        let client = OverlappingNetworkStub()
+        let service = try makeService(networkClient: client)
+        var persisted: [String?] = []
+        service.messageUpdatedCallback = { if $0.isAssistant { persisted.append($0.text) } }
+        var transformedIDs: Set<UUID> = []
+        var rawSnapshots: [String] = []
+        service.assistantTextTransform = { text, messageID in
+            transformedIDs.insert(messageID)
+            rawSnapshots.append(text)
+            let visible = text.components(separatedBy: "<meta>").first ?? text
+            return visible.trimmingCharacters(in: .whitespaces)
+        }
+
+        let operation = service.sendOperation(message: "hello", stream: true)
+        try await operation.waitUntilEstablished()
+        try client.yield("Visible answer", request: 0)
+        try client.yield(" <meta>hidden", request: 0)
+        try client.finish(request: 0)
+        try await operation.waitForCompletion()
+
+        let reply = try XCTUnwrap(service.messages.last)
+        XCTAssertTrue(reply.isAssistant)
+        XCTAssertEqual(reply.text, "Visible answer")
+        XCTAssertEqual(transformedIDs, [reply.uuid], "The transform is told which message it shapes")
+        XCTAssertEqual(rawSnapshots.last, "Visible answer <meta>hidden", "Each call sees all the raw text")
+        XCTAssertFalse(persisted.contains { $0?.contains("hidden") == true }, "Hidden text is never persisted")
+
+        let next = service.sendOperation(message: "next prompt", stream: true)
+        try await next.waitUntilEstablished()
+        XCTAssertEqual(
+            try client.messageTextsSent(request: 1),
+            [service.systemMessage(), "hello", "Visible answer", "next prompt"],
+            "History carries the transformed text, not the hidden markup"
+        )
+        try client.finish(request: 1)
+        try await next.waitForCompletion()
+    }
+
     func testFailureIsRetainedExcludedFromHistoryAndRetryCleansOnlyOwnedMessages() async throws {
         let client = OverlappingNetworkStub()
         let service = try makeService(networkClient: client)
