@@ -259,6 +259,8 @@ final class LangToolsAppUITests: XCTestCase {
         let launchButton = settingsWindow.buttons["settings.helperStatus.launch"]
         XCTAssertTrue(launchButton.waitForExistence(timeout: 5), "A stopped helper should offer Launch Helper")
         XCTAssertTrue(settingsWindow.staticTexts["LangTools Helper isn't running"].exists)
+        // The status row sits below the tool list, so bring it on screen first.
+        scrollIntoView(launchButton, in: settingsWindow)
         takeScreenshot(settingsWindow, name: "helper_status_stopped")
 
         launchButton.click()
@@ -267,6 +269,17 @@ final class LangToolsAppUITests: XCTestCase {
         takeScreenshot(settingsWindow, name: "helper_status_running")
 
         settingsWindow.buttons[XCUIIdentifierCloseWindow].click()
+    }
+
+    /// Scrolls the scroll view that holds `element` until all of it is visible.
+    private func scrollIntoView(_ element: XCUIElement, in window: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let scrollView = window.scrollViews
+            .containing(.any, identifier: element.identifier)
+            .firstMatch
+        for _ in 0..<20 where !scrollView.frame.contains(element.frame) {
+            scrollView.scroll(byDeltaX: 0, deltaY: -100)
+        }
+        XCTAssertTrue(scrollView.frame.contains(element.frame), "\(element.identifier) should be on screen", file: file, line: line)
     }
 
     private func checkboxValue(_ element: XCUIElement) -> Int? {

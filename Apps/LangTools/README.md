@@ -28,9 +28,23 @@ app starts the bundled copy for you: **Settings → General → Codex Helper** a
 paired, and when a request fails because it isn't running. A build without the helper
 shows the install steps instead.
 
-`LangToolsAppUITests/testHelperStatusScreenshots` captures the status row stopped and
-running (`helper_status_stopped.png`, `helper_status_running.png`) against the UI-test
-fixture, which never starts a real helper.
+| Stopped | Running |
+| --- | --- |
+| ![Worker Subagents in Settings → Tools, showing that the LangTools Helper isn't running, with a Launch Helper button.](../../docs/images/langtools-helper-status-stopped.png) | ![The same row after Launch Helper, showing that the LangTools Helper is running.](../../docs/images/langtools-helper-status-running.png) |
+
+`LangToolsAppUITests/testHelperStatusScreenshots` captures these against the UI-test
+fixture, which never starts a real helper. The fixture only runs in the dedicated
+fixture bundle, so build the UI tests with its identifier:
+
+```bash
+xcodebuild -workspace LangTools.xcworkspace -scheme LangToolsAppUITests \
+  -destination 'platform=macOS' \
+  -only-testing:LangToolsAppUITests/LangToolsAppUITests/testHelperStatusScreenshots \
+  -resultBundlePath /tmp/HelperStatus.xcresult \
+  LANGTOOLS_APP_BUNDLE_IDENTIFIER=com.reidchatham.LangTools-Example-UIFixture \
+  CODE_SIGN_IDENTITY=- test
+xcrun xcresulttool export attachments --path /tmp/HelperStatus.xcresult --output-path /tmp/HelperStatus
+```
 
 Select **LangToolsApp**, then My Mac or an iOS simulator/device. The standalone
 project is `Apps/LangTools/LangTools.xcodeproj`. Device installation and distribution
