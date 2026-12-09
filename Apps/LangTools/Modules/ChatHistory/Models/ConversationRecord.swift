@@ -10,7 +10,7 @@
 import Foundation
 
 /// Identifies who a conversation belongs to, without ChatHistory knowing what
-/// that owner is. Botsworth uses `kind: "botsworth.bot"` and the bot's UUID.
+/// that owner is. A host might use `kind: "myapp.bot"` and a bot's UUID.
 public struct ConversationOwner: Hashable, Codable, Sendable {
     public var kind: String
     public var id: String

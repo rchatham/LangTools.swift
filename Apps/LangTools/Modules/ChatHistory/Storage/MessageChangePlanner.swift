@@ -32,7 +32,7 @@ struct MessageChangePlan {
 enum MessageChangePlanner {
     /// Plans one batch against the conversation's current rows.
     ///
-    /// Semantics match Botsworth's legacy `persistMessages(_:removingMessageIDs:to:)`:
+    /// Semantics:
     /// - deletions run first and remove descendants too;
     /// - upserts keep an existing row's `sortOrder`, new rows take the next one;
     /// - a top-level upsert whose `parent` is unavailable keeps the stored
@@ -113,7 +113,7 @@ public protocol ConversationTitleGenerating: Sendable {
 }
 
 /// The first line of the first user message, up to `maxLength` characters,
-/// with "..." when truncated. Ported from Botsworth's `Conversation.generateTitle`.
+/// with "..." when truncated.
 public struct PrefixConversationTitleGenerator: ConversationTitleGenerating {
     public var maxLength: Int
 

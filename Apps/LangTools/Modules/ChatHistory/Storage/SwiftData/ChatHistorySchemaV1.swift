@@ -9,8 +9,8 @@
 //  Uniqueness is enforced by fetch-then-insert in the store, and messages
 //  reference their conversation and parent by scalar IDs.
 //
-//  Entity names are deliberately distinct from Botsworth's legacy
-//  `Conversation` / `PersistedMessage` entities.
+//  Entity names carry a `ChatHistory` prefix so they cannot collide with a
+//  host app's own `Conversation` or message entities.
 //
 
 import Foundation
