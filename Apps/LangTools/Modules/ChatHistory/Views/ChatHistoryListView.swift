@@ -35,6 +35,7 @@ public struct ChatHistoryListView<Header: View>: View {
     @State private var conversationToRename: ConversationRecord?
     @State private var conversationToExport: ConversationRecord?
     @State private var showingNewConversation = false
+    @Environment(\.chatHistoryListAppearance) private var appearance
 
     public init(
         model: ConversationListModel,
@@ -149,6 +150,7 @@ public struct ChatHistoryListView<Header: View>: View {
                     }
                 }
                 .contextMenu { contextMenu(for: conversation) }
+                .listRowBackground(appearance.rowBackground)
         }
     }
 
@@ -247,6 +249,7 @@ public extension ChatHistoryListView where Header == EmptyView {
 
 public struct ChatHistoryRow: View {
     public let conversation: ConversationRecord
+    @Environment(\.chatHistoryListAppearance) private var appearance
 
     public init(conversation: ConversationRecord) {
         self.conversation = conversation
@@ -273,8 +276,9 @@ public struct ChatHistoryRow: View {
                         .font(.caption2)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2)
-                        .background(Color.secondary.opacity(0.2))
-                        .cornerRadius(4)
+                        .foregroundStyle(appearance.resolvedBadgeForeground)
+                        .background(appearance.resolvedBadgeBackground)
+                        .cornerRadius(appearance.resolvedBadgeCornerRadius)
                 }
             }
         }
