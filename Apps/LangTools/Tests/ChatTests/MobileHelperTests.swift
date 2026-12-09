@@ -133,10 +133,11 @@ final class MobileHelperTests: XCTestCase {
         coordinator.handle(try payload().pairingURL())
         coordinator.confirm(deviceName: "Phone")
         _ = try configuration.update("http://new.local:11434")
-        try await Task.sleep(nanoseconds: 300_000_000)
+        // Wait for the pairing to finish rather than a fixed time: a slow CI runner
+        // can take longer than the fake server's delay to get there.
+        try await waitUntil { !coordinator.isPairing }
         XCTAssertTrue(store.records.isEmpty)
         XCTAssertFalse(configuration.snapshot().isHelper)
-        XCTAssertFalse(coordinator.isPairing)
     }
 
     func testCredentialWriteFailureNeverChangesSelection() async throws {
