@@ -1,5 +1,6 @@
 import XCTest
 import KeychainAccess
+import ToolKit
 @testable import Chat
 
 final class AuthSessionStoreTests: XCTestCase {
@@ -68,10 +69,15 @@ final class AuthSessionStoreTests: XCTestCase {
         XCTAssertNil(loaded?.tokenType)
 
         // OpenAI credentials are preserved for the CLI bridge and backend
-        // exchange; the payload is only normalized, not scrubbed.
-        let rewritten = try XCTUnwrap(keychain.getString("openAI:accountSession"))
+        // exchange; the payload is only normalized, not scrubbed. Loading moves
+        // the legacy one-item-per-secret entry into the service's vault, so read
+        // it back through a fresh vault (bypassing the shared cache) and check
+        // the legacy item is gone.
+        let freshVault = SecretVault(backend: KeychainSecretVaultBackend(service: keychain.service))
+        let rewritten = try XCTUnwrap(freshVault.value(forKey: "openAI:accountSession"))
         XCTAssertTrue(rewritten.contains("refresh-token"))
         XCTAssertTrue(rewritten.contains("token"))
+        XCTAssertNil(try keychain.getString("openAI:accountSession"))
     }
 
     func testClaudeCodeCredentialsArePreserved() throws {
