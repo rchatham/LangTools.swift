@@ -671,6 +671,8 @@ extension NetworkClient {
         case incompatibleRequest
         case modelAccessUnavailable(String)
         case accountProxyTransportFailed(String)
+        /// Nothing answered at the LangTools Helper's address.
+        case helperNotRunning
         case unexpectedResponseFormat
         case langToolNotRegistered(String)
 
@@ -686,6 +688,8 @@ extension NetworkClient {
                 return "Your current credentials do not include access to \(modelID)."
             case .accountProxyTransportFailed(let message):
                 return message
+            case .helperNotRunning:
+                return HelperIdentity.notRunningDescription
             case .unexpectedResponseFormat:
                 return "The API returned a response in an unexpected format."
             case .langToolNotRegistered(let name):

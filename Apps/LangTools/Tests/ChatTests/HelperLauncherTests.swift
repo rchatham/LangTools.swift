@@ -1,0 +1,261 @@
+#if os(macOS)
+import XCTest
+@testable import Chat
+
+@MainActor
+final class HelperLauncherTests: XCTestCase {
+    private var defaults: UserDefaults!
+    private var suiteName: String!
+    private let appURL = URL(fileURLWithPath: "/Applications/LangTools Helper.app")
+
+    override func setUp() async throws {
+        suiteName = "HelperLauncherTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
+    }
+
+    override func tearDown() async throws {
+        defaults.removePersistentDomain(forName: suiteName)
+    }
+
+    /// A helper that starts answering once it has been opened `answersAfterProbes` probes ago.
+    private final class FakeHelper: @unchecked Sendable {
+        private let lock = NSLock()
+        private var answering: Bool
+        /// Another program holds the helper's port.
+        var otherProgram = false
+        private var probesUntilAnswering: Int?
+        private(set) var opened: [URL] = []
+        private(set) var onRunningCalls = 0
+        var installedAt: URL?
+        var openError: Error?
+        /// Probes after opening that still fail before the helper answers; `nil` means it never does.
+        var probesToStart: Int? = 0
+
+        init(answering: Bool = false, installedAt: URL? = nil) {
+            self.answering = answering
+            self.installedAt = installedAt
+        }
+
+        func probe() -> HelperProbeResult {
+            lock.lock(); defer { lock.unlock() }
+            if otherProgram { return .otherProgram }
+            if let remaining = probesUntilAnswering {
+                if remaining == 0 { answering = true; probesUntilAnswering = nil } else { probesUntilAnswering = remaining - 1 }
+            }
+            return answering ? .helper : .nothing
+        }
+
+        func open(_ url: URL) throws {
+            lock.lock(); defer { lock.unlock() }
+            opened.append(url)
+            if let openError { throw openError }
+            probesUntilAnswering = probesToStart
+        }
+
+        func didRun() { lock.lock(); onRunningCalls += 1; lock.unlock() }
+    }
+
+    private func makeLauncher(_ helper: FakeHelper, isPaired: Bool = true) -> HelperLauncher {
+        HelperLauncher(
+            probe: { helper.probe() },
+            address: { "127.0.0.1:8765" },
+            locate: { helper.installedAt },
+            open: { try helper.open($0) },
+            isPaired: { isPaired },
+            onRunning: { helper.didRun() },
+            defaults: defaults,
+            launchTimeout: 2,
+            pollInterval: 0.5,
+            sleep: { _ in }
+        )
+    }
+
+    // MARK: Availability
+
+    func testRefreshReportsRunningWhenTheHelperAnswers() async {
+        let launcher = makeLauncher(FakeHelper(answering: true, installedAt: appURL))
+        await launcher.refresh()
+        XCTAssertEqual(launcher.availability, .running)
+    }
+
+    func testRefreshReportsStoppedWithTheCopyToOpen() async {
+        let launcher = makeLauncher(FakeHelper(installedAt: appURL))
+        await launcher.refresh()
+        XCTAssertEqual(launcher.availability, .stopped(appURL: appURL))
+    }
+
+    func testRefreshReportsNotInstalledWithoutACopy() async {
+        let launcher = makeLauncher(FakeHelper())
+        await launcher.refresh()
+        XCTAssertEqual(launcher.availability, .notInstalled)
+    }
+
+    func testRefreshReportsAnotherProgramOnThePort() async {
+        let helper = FakeHelper(installedAt: appURL)
+        helper.otherProgram = true
+        let launcher = makeLauncher(helper)
+        await launcher.refresh()
+        XCTAssertEqual(launcher.availability, .portInUse)
+    }
+
+    // MARK: Telling the helper apart
+
+    func testHealthyHelperIsRecognised() {
+        let body = Data(#"{"status":"ok","version":1}"#.utf8)
+        XCTAssertEqual(HelperProbeResult.classify(statusCode: 200, body: body), .helper)
+    }
+
+    func testHelperRefusingTheTokenIsStillTheHelper() {
+        let body = Data(#"{"error":"Unauthorized."}"#.utf8)
+        XCTAssertEqual(HelperProbeResult.classify(statusCode: 401, body: body), .helper)
+    }
+
+    func testOtherServersAreNotTheHelper() {
+        XCTAssertEqual(HelperProbeResult.classify(statusCode: 404, body: Data()), .otherProgram, "e.g. a static file server")
+        XCTAssertEqual(HelperProbeResult.classify(statusCode: 200, body: Data("<html></html>".utf8)), .otherProgram)
+        XCTAssertEqual(HelperProbeResult.classify(statusCode: 401, body: Data()), .otherProgram)
+    }
+
+    // MARK: Launching
+
+    func testLaunchOpensTheHelperAndWaitsForItToAnswer() async {
+        let helper = FakeHelper(installedAt: appURL)
+        helper.probesToStart = 2
+        let launcher = makeLauncher(helper)
+
+        await launcher.launch()
+
+        XCTAssertEqual(helper.opened, [appURL])
+        XCTAssertEqual(launcher.availability, .running)
+        XCTAssertEqual(helper.onRunningCalls, 1, "Worker subagents refresh once the helper is up")
+        XCTAssertNil(launcher.prompt)
+        XCTAssertFalse(launcher.isLaunching)
+    }
+
+    func testLaunchDoesNotOpenASecondCopyWhenOneIsRunning() async {
+        let helper = FakeHelper(answering: true, installedAt: appURL)
+        let launcher = makeLauncher(helper)
+
+        await launcher.launch()
+
+        XCTAssertEqual(helper.opened, [], "A second copy would fail to bind the helper's port")
+        XCTAssertEqual(launcher.availability, .running)
+        XCTAssertEqual(helper.onRunningCalls, 1)
+    }
+
+    func testLaunchWithoutACopyAsksToInstall() async {
+        let helper = FakeHelper()
+        let launcher = makeLauncher(helper)
+
+        await launcher.launch()
+
+        XCTAssertEqual(helper.opened, [])
+        XCTAssertEqual(launcher.prompt, .install)
+    }
+
+    func testLaunchReportsAHelperThatNeverAnswers() async {
+        let helper = FakeHelper(installedAt: appURL)
+        helper.probesToStart = nil
+        let launcher = makeLauncher(helper)
+
+        await launcher.launch()
+
+        XCTAssertEqual(helper.opened, [appURL])
+        guard case .failed(let message) = launcher.prompt else { return XCTFail("Expected a failure, got \(String(describing: launcher.prompt))") }
+        XCTAssertTrue(message.contains("isn't answering"))
+        XCTAssertEqual(helper.onRunningCalls, 0)
+    }
+
+    func testLaunchReportsAnOpenFailure() async {
+        struct Refused: LocalizedError { var errorDescription: String? { "not permitted" } }
+        let helper = FakeHelper(installedAt: appURL)
+        helper.openError = Refused()
+        let launcher = makeLauncher(helper)
+
+        await launcher.launch()
+
+        XCTAssertEqual(launcher.prompt, .failed("LangTools Helper couldn't be opened: not permitted"))
+        XCTAssertEqual(launcher.availability, .stopped(appURL: appURL))
+    }
+
+    func testLaunchDoesNotOpenTheHelperWhenItsPortIsTaken() async {
+        let helper = FakeHelper(installedAt: appURL)
+        helper.otherProgram = true
+        let launcher = makeLauncher(helper)
+
+        await launcher.launch()
+
+        XCTAssertEqual(helper.opened, [], "It would only fail to bind the port")
+        XCTAssertEqual(launcher.availability, .portInUse)
+        guard case .failed(let message) = launcher.prompt else { return XCTFail("Expected a failure, got \(String(describing: launcher.prompt))") }
+        XCTAssertTrue(message.contains("127.0.0.1:8765"))
+    }
+
+    // MARK: Prompts
+
+    func testAFailureOffersToLaunchAStoppedHelper() async {
+        let launcher = makeLauncher(FakeHelper(installedAt: appURL))
+        await launcher.promptAfterFailure()
+        XCTAssertEqual(launcher.prompt, .launch)
+    }
+
+    func testAFailureOffersToInstallAMissingHelper() async {
+        let launcher = makeLauncher(FakeHelper())
+        await launcher.promptAfterFailure()
+        XCTAssertEqual(launcher.prompt, .install)
+    }
+
+    func testAFailureAsksNothingWhenTheHelperIsRunning() async {
+        let launcher = makeLauncher(FakeHelper(answering: true, installedAt: appURL))
+        await launcher.promptAfterFailure()
+        XCTAssertNil(launcher.prompt)
+    }
+
+    func testDecliningIsRememberedUntilTheHelperNextRuns() async {
+        let helper = FakeHelper(installedAt: appURL)
+        let launcher = makeLauncher(helper)
+
+        launcher.declinePrompt()
+        XCTAssertTrue(defaults.bool(forKey: HelperLauncher.declinedStartupPromptKey))
+        XCTAssertNil(launcher.prompt)
+
+        await launcher.launch()
+        XCTAssertFalse(defaults.bool(forKey: HelperLauncher.declinedStartupPromptKey))
+    }
+
+    // MARK: Start-up policy
+    //
+    // Only what any policy must hold. When to interrupt beyond that is a product choice.
+
+    func testStartupNeverAsksAboutARunningOrUncheckedHelper() {
+        for isPaired in [true, false] {
+            for declined in [true, false] {
+                XCTAssertNil(HelperPromptPolicy.startupPrompt(availability: .running, isPaired: isPaired, declinedBefore: declined))
+                XCTAssertNil(HelperPromptPolicy.startupPrompt(availability: .unknown, isPaired: isPaired, declinedBefore: declined))
+                XCTAssertNotEqual(
+                    HelperPromptPolicy.startupPrompt(availability: .portInUse, isPaired: isPaired, declinedBefore: declined),
+                    .launch,
+                    "Launching can't help while another program holds the port"
+                )
+            }
+        }
+    }
+
+    func testStartupAsksAPairedUserAboutAStoppedHelper() {
+        XCTAssertEqual(
+            HelperPromptPolicy.startupPrompt(availability: .stopped(appURL: appURL), isPaired: true, declinedBefore: false),
+            .launch
+        )
+    }
+
+    func testStartupPromptComesFromThePolicy() async {
+        let launcher = makeLauncher(FakeHelper(installedAt: appURL), isPaired: true)
+        await launcher.promptAtStartupIfNeeded()
+        XCTAssertEqual(launcher.availability, .stopped(appURL: appURL))
+        XCTAssertEqual(
+            launcher.prompt,
+            HelperPromptPolicy.startupPrompt(availability: .stopped(appURL: appURL), isPaired: true, declinedBefore: false)
+        )
+    }
+}
+#endif

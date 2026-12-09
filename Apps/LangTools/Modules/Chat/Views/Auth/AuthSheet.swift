@@ -244,7 +244,7 @@ private struct ManageAccessPromptModifier: ViewModifier {
                     ?? accessManager.state(for: provider.service)
                 presentResult(connectMessage(for: provider, state: updatedState))
             } catch {
-                presentError(error.localizedDescription)
+                present(error)
             }
         }
     }
@@ -256,7 +256,7 @@ private struct ManageAccessPromptModifier: ViewModifier {
                 accessManager.refresh()
                 presentResult(disconnectMessage(for: provider))
             } catch {
-                presentError(error.localizedDescription)
+                present(error)
             }
         }
     }
@@ -268,7 +268,7 @@ private struct ManageAccessPromptModifier: ViewModifier {
                 accessManager.refresh()
                 presentResult("Connected OpenAI through the Codex helper. Codex model access has been refreshed.")
             } catch {
-                presentError(error.localizedDescription)
+                present(error)
             }
         }
     }
@@ -284,7 +284,7 @@ private struct ManageAccessPromptModifier: ViewModifier {
                 accessManager.refresh()
                 presentResult(usesHelper ? "Disconnected the Codex helper." : disconnectMessage(for: .openAI))
             } catch {
-                presentError(error.localizedDescription)
+                present(error)
             }
         }
     }
@@ -329,6 +329,17 @@ private struct ManageAccessPromptModifier: ViewModifier {
     private func presentResult(_ message: String) {
         resultMessage = message
         showResultAlert = true
+    }
+
+    /// Shows an account error. When the helper isn't running, offers to launch it instead.
+    private func present(_ error: Error) {
+        #if os(macOS)
+        if error.isHelperNotRunning {
+            Task { await HelperLauncher.shared.promptAfterFailure() }
+            return
+        }
+        #endif
+        presentError(error.localizedDescription)
     }
 
     private func presentError(_ message: String) {

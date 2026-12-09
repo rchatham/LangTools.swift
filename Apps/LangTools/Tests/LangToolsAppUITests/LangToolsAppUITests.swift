@@ -231,6 +231,44 @@ final class LangToolsAppUITests: XCTestCase {
         settingsWindow.buttons[XCUIIdentifierCloseWindow].click()
     }
 
+    /// The fixture's helper is installed and stopped, and "starts" when launched
+    /// without opening a real process.
+    @MainActor
+    func testHelperStatusScreenshots() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["LANGTOOLS_UI_TEST_MODE"] = "standard"
+        app.launch()
+
+        let chatWindow = app.windows.firstMatch
+        XCTAssertTrue(chatWindow.waitForExistence(timeout: 10))
+
+        let settingsButton = chatWindow.toolbars.firstMatch.buttons.firstMatch
+        XCTAssertTrue(settingsButton.waitForExistence(timeout: 5))
+        settingsButton.click()
+
+        let settingsWindow = app.windows.allElementsBoundByIndex.last!
+        XCTAssertTrue(settingsWindow.waitForExistence(timeout: 5))
+
+        let toolsBtn = settingsWindow.outlines.firstMatch
+            .descendants(matching: .button)
+            .matching(NSPredicate(format: "label == 'Tools'"))
+            .firstMatch
+        XCTAssertTrue(toolsBtn.waitForExistence(timeout: 5))
+        toolsBtn.click()
+
+        let launchButton = settingsWindow.buttons["settings.helperStatus.launch"]
+        XCTAssertTrue(launchButton.waitForExistence(timeout: 5), "A stopped helper should offer Launch Helper")
+        XCTAssertTrue(settingsWindow.staticTexts["LangTools Helper isn't running"].exists)
+        takeScreenshot(settingsWindow, name: "helper_status_stopped")
+
+        launchButton.click()
+        XCTAssertTrue(settingsWindow.staticTexts["LangTools Helper is running"].waitForExistence(timeout: 5))
+        XCTAssertFalse(launchButton.exists, "A running helper needs no Launch button")
+        takeScreenshot(settingsWindow, name: "helper_status_running")
+
+        settingsWindow.buttons[XCUIIdentifierCloseWindow].click()
+    }
+
     private func checkboxValue(_ element: XCUIElement) -> Int? {
         if let number = element.value as? NSNumber {
             if number == NSNumber(value: 0) { return 0 }
