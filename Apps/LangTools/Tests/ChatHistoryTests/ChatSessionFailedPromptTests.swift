@@ -160,6 +160,22 @@ final class ChatSessionFailedPromptTests: XCTestCase {
         XCTAssertNotNil(operation.messageID)
     }
 
+    func testInlineFailureMessageReplacesTheProvidersText() async throws {
+        var hooks = TestHooks.make(client: client, failedPromptHandling: .keepWithRetry)
+        hooks.mapSendError = { _ in ScriptedError.unexpected }
+        hooks.inlineFailureMessage = { ($0 as? ScriptedError) == .unexpected ? "Out of credits" : nil }
+        let manager = ChatSessionManager(storage: storage, hooks: hooks, timing: .manual)
+        let session = try storedSession(manager)
+        client.replies = [.failure(partial: nil), .failure(partial: "Half")]
+
+        await XCTAssertThrowsErrorAsync(try await session.send(message: "No output", stream: true))
+        XCTAssertEqual(session.chatMessages.first?.sendFailure?.message, "Out of credits")
+
+        await XCTAssertThrowsErrorAsync(try await session.send(message: "Partial output", stream: true))
+        let partial = try XCTUnwrap(session.chatMessages.first { $0.text == "Partial output" })
+        XCTAssertEqual(partial.sendFailure?.message, "Out of credits", "Also applies when a partial reply is kept")
+    }
+
     func testAlertGetsTheSessionsMessageService() async throws {
         let session = try storedSession(manager())
         _ = session.handleError(error: ScriptedError.scripted)

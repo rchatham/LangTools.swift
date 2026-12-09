@@ -159,6 +159,11 @@ public struct ChatSessionHooks {
     /// Reports sends and retries starting and finishing, for UI that reacts
     /// to pending replies. Persistence retries are not reported.
     public var onSendEvent: (@MainActor (ChatSendEvent) -> Void)?
+    /// Replaces the inline failure text ChatUI shows on a failed prompt.
+    /// It gets the mapped send error; `nil` keeps the provider's own text.
+    /// Use it when a mapped error reads better than the raw response, such
+    /// as "out of credits" instead of an HTTP status.
+    public var inlineFailureMessage: (@MainActor (Error) -> String?)?
 
     public init(
         makeMessageService: @escaping @MainActor (ChatSessionContext) -> MessageService,
@@ -169,7 +174,8 @@ public struct ChatSessionHooks {
             ChatAlertInfo(title: "Error", message: error.localizedDescription)
         },
         failedPromptHandling: FailedPromptHandling = .returnToComposer,
-        onSendEvent: (@MainActor (ChatSendEvent) -> Void)? = nil
+        onSendEvent: (@MainActor (ChatSendEvent) -> Void)? = nil,
+        inlineFailureMessage: (@MainActor (Error) -> String?)? = nil
     ) {
         self.makeMessageService = makeMessageService
         self.makeRequestPreparer = makeRequestPreparer
@@ -178,6 +184,7 @@ public struct ChatSessionHooks {
         self.alert = alert
         self.failedPromptHandling = failedPromptHandling
         self.onSendEvent = onSendEvent
+        self.inlineFailureMessage = inlineFailureMessage
     }
 
     /// Message services wired to the shared tool registry and settings, with
