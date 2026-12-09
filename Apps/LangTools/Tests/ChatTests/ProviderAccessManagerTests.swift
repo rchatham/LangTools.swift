@@ -35,6 +35,15 @@ final class ProviderAccessManagerTests: XCTestCase {
         XCTAssertFalse(accessManager.availableChatModels().contains(where: { $0.apiService == .anthropic }))
     }
 
+    func testExplicitRetryReloadsExternalCredentialChanges() throws {
+        XCTAssertFalse(accessManager.state(for: .openAI).hasAPIKey)
+        try keychain.set("synthetic-external-key", key: "\(APIService.openAI.rawValue):apiKey")
+        accessManager.refresh()
+        XCTAssertFalse(accessManager.state(for: .openAI).hasAPIKey)
+        accessManager.retryCredentialAccess()
+        XCTAssertTrue(accessManager.state(for: .openAI).hasAPIKey)
+    }
+
     func testAPIKeyEnablesProviderModels() {
         keychainService.saveApiKey(apiKey: "sk-test", for: .openAI)
         accessManager.refresh()
