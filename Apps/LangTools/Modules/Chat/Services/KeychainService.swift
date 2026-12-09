@@ -182,6 +182,8 @@ public class KeychainService: KeychainSecretStoring {
 
 /// Process-local only. Serializes concurrent reads and remembers missing values and
 /// failures so redraws cannot repeatedly trigger a denied Keychain prompt.
+/// I/O holds the lock to avoid duplicate prompts; a pending prompt also blocks
+/// other reads (including cache hits) and writes on this cache instance.
 final class CredentialReadCache<Value> {
     private let lock = NSLock()
     private var values: [String: Result<Value?, Error>] = [:]

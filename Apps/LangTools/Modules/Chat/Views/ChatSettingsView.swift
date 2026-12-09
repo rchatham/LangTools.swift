@@ -233,8 +233,6 @@ public struct ChatSettingsView: View {
 
                     Button("Reload Saved Credentials") {
                         viewModel.accessManager.retryCredentialAccess()
-                        CodexHelperTokenStore.shared.invalidateCache()
-                        MobileHelperCredentialStore.shared.invalidateCache()
                     }
                     ForEach(viewModel.providerAccessStates) { state in
                         VStack(alignment: .leading, spacing: 6) {
@@ -596,8 +594,6 @@ public struct ChatSettingsView: View {
 
                             Button("Reload Saved Credentials") {
                                 viewModel.accessManager.retryCredentialAccess()
-                                CodexHelperTokenStore.shared.invalidateCache()
-                                MobileHelperCredentialStore.shared.invalidateCache()
                             }
                             ForEach(viewModel.providerAccessStates) { state in
                                 VStack(alignment: .leading, spacing: 6) {

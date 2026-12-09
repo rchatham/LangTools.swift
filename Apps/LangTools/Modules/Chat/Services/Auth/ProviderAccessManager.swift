@@ -33,6 +33,8 @@ public final class ProviderAccessManager: ObservableObject {
 
     /// User-initiated retry; routine refreshes must never clear credential caches.
     public func retryCredentialAccess() {
+        CodexHelperTokenStore.shared.invalidateCache()
+        MobileHelperCredentialStore.shared.invalidateCache()
         keychainService.invalidateAPIKeyCache()
         sessionStore.invalidateCache()
         refresh()
