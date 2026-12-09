@@ -89,6 +89,16 @@ public enum HelperPrompt: Equatable {
 public enum HelperPromptPolicy {
     /// What to ask when the app starts, or `nil` to stay quiet.
     ///
+    /// Start-up is the one time the app asks without the user doing anything, so it
+    /// asks only when the answer is likely "yes" and one click can act on it:
+    ///
+    /// - Only people who have paired a helper. Everyone else hasn't chosen to use it,
+    ///   and Settings and failed requests still offer it to them.
+    /// - Not after "Not Now", until the helper next runs. One answer is enough, and
+    ///   starting it from Settings clears that answer.
+    /// - Not when another program holds the helper's port. Launching can't fix that,
+    ///   and the status row and the first failed request explain it.
+    ///
     /// - Parameters:
     ///   - availability: What a fresh check found.
     ///   - isPaired: Whether a helper token is saved, so the user has used a helper before.
@@ -98,8 +108,6 @@ public enum HelperPromptPolicy {
         isPaired: Bool,
         declinedBefore: Bool
     ) -> HelperPrompt? {
-        // TODO(Reid): this is the one judgement call in the feature. The placeholder
-        // below asks once per "Not Now", and only people who have paired a helper.
         guard isPaired, !declinedBefore else { return nil }
         switch availability {
         case .stopped: return .launch

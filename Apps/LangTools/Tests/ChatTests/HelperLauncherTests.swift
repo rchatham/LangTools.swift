@@ -53,6 +53,9 @@ final class HelperLauncherTests: XCTestCase {
         }
 
         func didRun() { lock.lock(); onRunningCalls += 1; lock.unlock() }
+
+        /// The user quits the helper from its menu.
+        func quit() { lock.lock(); answering = false; probesUntilAnswering = nil; lock.unlock() }
     }
 
     private func makeLauncher(_ helper: FakeHelper, isPaired: Bool = true) -> HelperLauncher {
@@ -267,8 +270,6 @@ final class HelperLauncherTests: XCTestCase {
     }
 
     // MARK: Start-up policy
-    //
-    // Only what any policy must hold. When to interrupt beyond that is a product choice.
 
     func testStartupNeverAsksAboutARunningOrUncheckedHelper() {
         for isPaired in [true, false] {
@@ -289,6 +290,57 @@ final class HelperLauncherTests: XCTestCase {
             HelperPromptPolicy.startupPrompt(availability: .stopped(appURL: appURL), isPaired: true, declinedBefore: false),
             .launch
         )
+    }
+
+    func testStartupAsksAPairedUserToInstallAMissingHelper() {
+        XCTAssertEqual(
+            HelperPromptPolicy.startupPrompt(availability: .notInstalled, isPaired: true, declinedBefore: false),
+            .install
+        )
+    }
+
+    func testStartupLeavesUnpairedUsersAlone() {
+        for availability in [HelperAvailability.stopped(appURL: appURL), .notInstalled, .portInUse] {
+            XCTAssertNil(
+                HelperPromptPolicy.startupPrompt(availability: availability, isPaired: false, declinedBefore: false),
+                "\(availability)"
+            )
+        }
+    }
+
+    func testStartupRespectsNotNow() {
+        for availability in [HelperAvailability.stopped(appURL: appURL), .notInstalled, .portInUse] {
+            XCTAssertNil(
+                HelperPromptPolicy.startupPrompt(availability: availability, isPaired: true, declinedBefore: true),
+                "\(availability)"
+            )
+        }
+    }
+
+    func testStartupStaysQuietWhileAnotherProgramHoldsThePort() {
+        XCTAssertNil(HelperPromptPolicy.startupPrompt(availability: .portInUse, isPaired: true, declinedBefore: false))
+    }
+
+    func testNotNowLastsUntilTheHelperNextRuns() async {
+        let helper = FakeHelper(installedAt: appURL)
+
+        let firstStart = makeLauncher(helper)
+        await firstStart.promptAtStartupIfNeeded()
+        XCTAssertEqual(firstStart.prompt, .launch)
+        firstStart.declinePrompt()
+
+        let secondStart = makeLauncher(helper)
+        await secondStart.promptAtStartupIfNeeded()
+        XCTAssertNil(secondStart.prompt, "Not Now holds across app launches")
+
+        // Launched from Settings, then quit from its menu.
+        await secondStart.launch()
+        XCTAssertEqual(secondStart.availability, .running)
+        helper.quit()
+
+        let thirdStart = makeLauncher(helper)
+        await thirdStart.promptAtStartupIfNeeded()
+        XCTAssertEqual(thirdStart.prompt, .launch, "Running the helper again resets Not Now")
     }
 
     func testStartupPromptComesFromThePolicy() async {
