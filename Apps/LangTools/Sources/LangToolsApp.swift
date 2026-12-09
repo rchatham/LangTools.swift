@@ -231,6 +231,8 @@ final class ChatHistoryEnvironment: ObservableObject {
         let storage: any ChatHistoryStorage
         if isFixture {
             storage = InMemoryChatHistoryStorage()
+        } else if SampleHistory.isRequested {
+            storage = SampleHistory.makeStorage()
         } else {
             do {
                 storage = try SwiftDataChatHistoryStorage(location: .applicationSupport(directory: "LangToolsApp"))
@@ -247,12 +249,65 @@ final class ChatHistoryEnvironment: ObservableObject {
     }
 }
 
+/// A few stored conversations in memory, for UI tests and screenshots.
+/// Debug builds use it when launched with `-sampleHistory`; the real store
+/// is never opened.
+enum SampleHistory {
+    static let launchArgument = "-sampleHistory"
+
+    static var isRequested: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains(launchArgument)
+        #else
+        false
+        #endif
+    }
+
+    @MainActor
+    static func makeStorage(now: Date = Date()) -> InMemoryChatHistoryStorage {
+        let storage = InMemoryChatHistoryStorage()
+        let conversations: [(title: String, hoursAgo: Double, turns: [(Chat.Role, String)])] = [
+            ("Weekend trip ideas", 2, [
+                (.user, "Where should I go for a weekend near Lisbon?"),
+                (.assistant, "Sintra for palaces and forest walks, or Cascais for the coast. Both are under an hour by train."),
+                (.user, "Which is better in the rain?"),
+                (.assistant, "Sintra. The palaces are indoors, and the mist suits the hills."),
+            ]),
+            ("Sourdough starter", 26, [
+                (.user, "My starter isn't rising. What should I check?"),
+                (.assistant, "Feed it at a 1:1:1 ratio twice a day and keep it somewhere warm, around 24 to 26 °C."),
+            ]),
+            ("Swift concurrency notes", 24 * 6, [
+                (.user, "When should I use an actor instead of a lock?"),
+                (.assistant, "Use an actor when callers can await and the state has several related fields. Keep a lock for small synchronous critical sections."),
+            ]),
+        ]
+        for conversation in conversations {
+            let start = now.addingTimeInterval(-conversation.hoursAgo * 3600)
+            let messages = conversation.turns.enumerated().map { index, turn in
+                Message(role: turn.0, contentType: .string(turn.1), createdAt: start.addingTimeInterval(Double(index) * 30))
+            }
+            _ = try? storage.importConversation(
+                ConversationDraft(title: conversation.title, createdAt: start, updatedAt: messages.last?.createdAt),
+                messages: messages
+            )
+        }
+        return storage
+    }
+}
+
 struct ChatContainerView: View {
     @ObservedObject var history: ChatHistoryEnvironment
     @ObservedObject var voiceInputHandler: VoiceInputHandlerAdapter
     @StateObject private var listModel: ConversationListModel
     @State private var selection: UUID?
     @State private var draft = ConversationDraft()
+    /// The app opens on the chat; the history sidebar starts collapsed.
+    @State private var columnVisibility: NavigationSplitViewVisibility = .detailOnly
+    @State private var showingHistory = false
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
 
     init(history: ChatHistoryEnvironment, voiceInputHandler: VoiceInputHandlerAdapter) {
         self.history = history
@@ -265,27 +320,15 @@ struct ChatContainerView: View {
             if history.isFixture {
                 NavigationStack { chatView(for: currentSession) }
             } else {
-                NavigationSplitView {
-                    ChatHistoryListView(
-                        model: listModel,
-                        selection: $selection,
-                        style: .sidebar,
-                        title: "History",
-                        onNewConversation: startNewConversation
-                    )
-                    #if os(macOS)
-                    .toolbar {
-                        ToolbarItem {
-                            Button { startNewConversation(nil) } label: {
-                                Label("New Chat", systemImage: "square.and.pencil")
-                            }
-                        }
-                    }
-                    #endif
-                } detail: {
-                    let session = currentSession
-                    chatView(for: session).id(session.conversationID)
+                #if os(iOS)
+                if horizontalSizeClass == .compact {
+                    stackLayout
+                } else {
+                    splitLayout
                 }
+                #else
+                splitLayout
+                #endif
             }
         }
         .onReceive(history.library.changes) { change in
@@ -295,6 +338,72 @@ struct ChatContainerView: View {
             }
         }
         .fixtureConditionalAccessPrompts()
+    }
+
+    /// iPad and macOS: the chat fills the window and History is a sidebar
+    /// the user opens with the sidebar button.
+    private var splitLayout: some View {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            historyList(style: .sidebar)
+            #if os(macOS)
+            .toolbar {
+                ToolbarItem {
+                    Button { startNewConversation(nil) } label: {
+                        Label("New Chat", systemImage: "square.and.pencil")
+                    }
+                }
+            }
+            #endif
+        } detail: {
+            let session = currentSession
+            chatView(for: session).id(session.conversationID)
+        }
+    }
+
+    #if os(iOS)
+    /// iPhone: the chat is the first screen. History opens as a sheet,
+    /// where picking a conversation or starting a new one closes it.
+    private var stackLayout: some View {
+        NavigationStack {
+            let session = currentSession
+            chatView(for: session)
+                .id(session.conversationID)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { showingHistory = true } label: {
+                            Label("History", systemImage: "clock.arrow.circlepath")
+                        }
+                        .accessibilityIdentifier("chat.history")
+                    }
+                }
+        }
+        .sheet(isPresented: $showingHistory) {
+            NavigationStack {
+                historyList(style: .stack)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { showingHistory = false }
+                        }
+                    }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+    }
+    #endif
+
+    private func historyList(style: ChatHistoryListStyle) -> some View {
+        ChatHistoryListView(
+            model: listModel,
+            selection: $selection,
+            style: style,
+            title: "History",
+            onSelect: { _ in showingHistory = false },
+            onNewConversation: { title in
+                startNewConversation(title)
+                showingHistory = false
+            }
+        )
     }
 
     /// The selected conversation, or a fresh draft that is stored on its

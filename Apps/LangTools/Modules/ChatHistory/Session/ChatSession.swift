@@ -3,9 +3,8 @@
 //  ChatHistory
 //
 //  One live conversation: a `MessageService` plus the pipeline that makes its
-//  transcript durable. Ported from Botsworth's `PersistentMessageService`,
-//  narrowed from "every conversation in a window" to exactly one conversation
-//  shared by every window and by headless runs.
+//  transcript durable. It covers exactly one conversation, shared by every
+//  window and by headless runs.
 //
 
 import Combine
@@ -486,7 +485,7 @@ public final class ChatSession: ObservableObject, ChatMessageService {
     ) throws {
         let mappedError = error.map(hooks.mapSendError)
         if let error {
-            handleFailedPromptWithoutOutput(promptID: promptID, knownBefore: knownBefore, error: error)
+            handleFailedPrompt(promptID: promptID, knownBefore: knownBefore, error: error, mappedError: mappedError)
         }
 
         guard !isClosed, generation == generationBefore else {
@@ -505,25 +504,32 @@ public final class ChatSession: ObservableObject, ChatMessageService {
         if let mappedError { throw mappedError }
     }
 
-    /// Applies `failedPromptHandling` to a prompt that failed before
-    /// producing anything. Partial output is always kept with its prompt.
-    private func handleFailedPromptWithoutOutput(promptID: UUID?, knownBefore: Set<UUID>, error: Error) {
+    /// Applies `failedPromptHandling` to a prompt whose send failed. A prompt
+    /// with partial output is always kept with it; only its inline failure
+    /// text may be replaced (`inlineFailureMessage`).
+    private func handleFailedPrompt(promptID: UUID?, knownBefore: Set<UUID>, error: Error, mappedError: Error?) {
         guard !Self.isCancellation(error), let promptID,
               let prompt = messageService.messages.first(where: { $0.uuid == promptID && $0.isUser })
         else { return }
+        let replacement = mappedError.flatMap { hooks.inlineFailureMessage?($0) }
         let generated = messageService.messages.filter { !knownBefore.contains($0.uuid) && $0.uuid != promptID }
-        guard generated.isEmpty else { return }
+        guard generated.isEmpty else {
+            if let replacement { prompt.sendFailure = ChatSendFailure(message: replacement) }
+            return
+        }
         switch hooks.failedPromptHandling {
         case .returnToComposer:
             messageService.deleteMessage(id: promptID)
         case .keepWithRetry:
             // ChatUI's Retry row needs the failure on the message itself.
-            if prompt.sendFailure == nil {
+            if let replacement {
+                prompt.sendFailure = ChatSendFailure(message: replacement)
+            } else if prompt.sendFailure == nil {
                 prompt.sendFailure = ChatSendFailure(message: error.localizedDescription)
             }
             heldPromptIDs.insert(promptID)
         case .keepInline:
-            break
+            if let replacement { prompt.sendFailure = ChatSendFailure(message: replacement) }
         }
     }
 

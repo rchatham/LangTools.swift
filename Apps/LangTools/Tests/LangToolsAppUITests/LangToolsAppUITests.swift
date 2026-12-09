@@ -27,6 +27,100 @@ final class LangToolsAppUITests: XCTestCase {
         add(screenshot)
     }
 
+    /// The app opens on a new chat; History is one tap away, and picking a
+    /// conversation or starting a new one returns to the chat.
+    /// Sample conversations come from `-sampleHistory`, so no real store or
+    /// network is used. Screenshots are attached for the review docs.
+    @MainActor
+    func testOpensOnNewChatAndBrowsesHistory() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-sampleHistory"]
+        app.launch()
+        dismissSystemPermissionAlertIfPresent()
+
+        // Launch: an empty chat, not the History list.
+        let prompt = app.descendants(matching: .any)["chat.promptInput"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 15), "The app must open on a chat")
+        let history = app.buttons["chat.history"]
+        XCTAssertTrue(history.exists, "History is reachable from the chat")
+        XCTAssertFalse(app.staticTexts["Weekend trip ideas"].exists, "The History list is not the first screen")
+        keepScreenshot(app, named: "launch-new-chat")
+
+        // History opens over the chat.
+        history.tap()
+        let trip = app.buttons.containing(.staticText, identifier: "Weekend trip ideas").firstMatch
+        XCTAssertTrue(trip.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Sourdough starter"].exists)
+        XCTAssertTrue(app.staticTexts["Swift concurrency notes"].exists)
+        keepScreenshot(app, named: "history-sheet")
+
+        // Picking a conversation closes History and shows it.
+        trip.tap()
+        XCTAssertTrue(message(app, "Where should I go for a weekend near Lisbon?").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Sourdough starter"].waitForNonExistence(timeout: 10), "History closes after a pick")
+        keepScreenshot(app, named: "opened-from-history")
+
+        // A new conversation from History returns to an empty chat.
+        history.tap()
+        XCTAssertTrue(trip.waitForExistence(timeout: 10))
+        app.buttons["New Conversation"].firstMatch.tap()
+        let create = app.buttons["Create"]
+        XCTAssertTrue(create.waitForExistence(timeout: 10))
+        create.tap()
+        XCTAssertTrue(message(app, "Where should I go for a weekend near Lisbon?").waitForNonExistence(timeout: 10))
+        XCTAssertTrue(prompt.waitForExistence(timeout: 10))
+        XCTAssertTrue(history.exists)
+    }
+
+    /// The History settings (retention) show their picker and explanation
+    /// inside the app's settings.
+    @MainActor
+    func testHistorySettingsShowRetention() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-sampleHistory"]
+        app.launch()
+        dismissSystemPermissionAlertIfPresent()
+
+        XCTAssertTrue(app.buttons["chat.history"].waitForExistence(timeout: 15))
+        // The trailing navigation bar button opens Settings.
+        let bar = app.navigationBars.firstMatch
+        bar.buttons.element(boundBy: bar.buttons.count - 1).tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+
+        // Scroll in short drags until the retention row is fully on screen.
+        let keep = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "Keep conversations")).firstMatch
+        let window = app.windows.firstMatch
+        func isOnScreen(_ element: XCUIElement) -> Bool {
+            guard element.exists else { return false }
+            let visible = window.frame.insetBy(dx: 0, dy: 120)
+            return visible.contains(element.frame)
+        }
+        for _ in 0..<20 where !isOnScreen(keep) {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
+        }
+        XCTAssertTrue(isOnScreen(keep), "The retention picker must be visible, not collapsed")
+        XCTAssertTrue(app.staticTexts["Retention"].exists)
+        keepScreenshot(app, named: "settings-history")
+    }
+
+    /// ChatUI renders message bubbles as buttons labelled with their text.
+    @MainActor
+    private func message(_ app: XCUIApplication, _ text: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@", text)).firstMatch
+    }
+
+    /// First launches can show a system permission prompt over the app.
+    @MainActor
+    private func dismissSystemPermissionAlertIfPresent() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let alert = springboard.alerts.firstMatch
+        if alert.waitForExistence(timeout: 2) {
+            alert.buttons.element(boundBy: 0).tap()
+        }
+    }
+
     @MainActor
     func testMobileHelperConfirmationFailureAndDirectSettings() throws {
         let app = XCUIApplication()

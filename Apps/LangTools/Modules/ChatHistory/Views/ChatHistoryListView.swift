@@ -2,8 +2,8 @@
 //  ChatHistoryListView.swift
 //  ChatHistory
 //
-//  Ported from Botsworth's ConversationListView and driven by a
-//  ConversationListModel instead of a SwiftData store.
+//  A conversation list driven by a ConversationListModel, not by a
+//  SwiftData store.
 //
 
 import SwiftUI
