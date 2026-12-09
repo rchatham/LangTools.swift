@@ -15,6 +15,7 @@ public struct ChatSettingsView: View {
     @State private var isEditingSystemMessage = false
     @State private var showingOllamaSettings = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.chatSettingsStyle) private var style
     @State private var selectedTab: SettingsTab = .general
     @State private var selectedCustomTab: String? = nil
     @State private var didLoadMobileSettings = false
@@ -153,8 +154,8 @@ public struct ChatSettingsView: View {
                     .buttonStyle(PlainButtonStyle())
                     .accessibilityIdentifier("settings.\(tab.rawValue)Tab")
                     .padding(.vertical, 4)
-                    .background(selectedCustomTab == nil && selectedTab == tab ? (colorScheme == .dark ? Color.gray.opacity(0.3) : Color.blue.opacity(0.1)) : Color.clear)
-                    .cornerRadius(6)
+                    .background(selectedCustomTab == nil && selectedTab == tab ? style.resolvedSelection(colorScheme) : Color.clear)
+                    .cornerRadius(style.resolvedSelectionRadius)
                 }
 
                 // Custom tabs from app (e.g., Backend)
@@ -171,14 +172,15 @@ public struct ChatSettingsView: View {
                     }
                     .buttonStyle(PlainButtonStyle())
                     .padding(.vertical, 4)
-                    .background(selectedCustomTab == customTab.id ? (colorScheme == .dark ? Color.gray.opacity(0.3) : Color.blue.opacity(0.1)) : Color.clear)
-                    .cornerRadius(6)
+                    .background(selectedCustomTab == customTab.id ? style.resolvedSelection(colorScheme) : Color.clear)
+                    .cornerRadius(style.resolvedSelectionRadius)
                 }
             }
             .listStyle(PlainListStyle())
             .frame(width: 200)
             #if os(macOS)
-            .background(colorScheme == .dark ? Color(.controlBackgroundColor).opacity(0.5) : Color(.windowBackgroundColor).opacity(0.5))
+            .scrollContentBackground(style.sidebarBackground == nil ? .automatic : .hidden)
+            .background(style.resolvedSidebarBackground(colorScheme))
             #endif
 
             // Divider
@@ -218,7 +220,7 @@ public struct ChatSettingsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             #if os(macOS)
-            .background(colorScheme == .dark ? Color(.windowBackgroundColor) : Color(.textBackgroundColor))
+            .background(style.resolvedDetailBackground(colorScheme))
             #endif
         }
         .frame(minWidth: 700, minHeight: 500)
@@ -229,6 +231,7 @@ public struct ChatSettingsView: View {
         }
         .sheet(isPresented: $isEditingSystemMessage) {
             SystemMessageEditor(systemMessage: $viewModel.systemMessage)
+                .chatSettingsStyle(style)
         }
         #if !os(watchOS) && !os(tvOS)
         .sheet(isPresented: $showingOllamaSettings) {
@@ -263,26 +266,34 @@ public struct ChatSettingsView: View {
     }
 
     private var mobileLayout: some View {
-        List {
+        // Read here and handed to each pushed page: a destination takes its environment
+        // from the navigation stack, which may sit above where the host set the style.
+        let style = style
+        return List {
             ForEach(MobileSettingsPage.allCases.filter(isPageVisible)) { page in
                 NavigationLink {
-                    mobileSettingsPage(page)
+                    mobileSettingsPage(page, style: style)
                 } label: {
                     Label(page.rawValue, systemImage: page.icon)
                 }
                 .accessibilityIdentifier("settings.\(page.rawValue)Tab")
+                .listRowBackground(style.surface)
             }
             ForEach(viewModel.customTabs) { tab in
                 NavigationLink {
-                    Form { tab.content() }
+                    Form { tab.content().listRowBackground(style.surface) }
+                        .settingsPageBackground(style)
+                        .chatSettingsStyle(style)
                         .navigationTitle(tab.name)
                         .onDisappear { saveMobileSettings() }
                 } label: {
                     Label(tab.name, systemImage: tab.icon)
                 }
                 .accessibilityIdentifier("settings.\(tab.id)Tab")
+                .listRowBackground(style.surface)
             }
         }
+        .settingsPageBackground(style)
         .navigationTitle("Settings")
         .onAppear {
             // Returning from a submenu can appear before its save-on-disappear.
@@ -307,30 +318,36 @@ public struct ChatSettingsView: View {
         viewModel.saveToolSettings()
     }
 
-    private func mobileSettingsPage(_ page: MobileSettingsPage) -> some View {
+    private func mobileSettingsPage(_ page: MobileSettingsPage, style: ChatSettingsStyle) -> some View {
         Form {
-            switch page {
-            case .general:
-                mobileModelSections
-                mobileActions
-            case .providers:
-                mobileProvidersSections
-            case .context:
-                mobileContextSection
-            case .advanced:
-                mobileAdvancedSection
-            case .localModels:
-                mobileLocalModelsSection
-            case .tools:
-                mobileToolsSections
-            case .voice:
-                mobileVoiceSection
+            Group {
+                switch page {
+                case .general:
+                    mobileModelSections
+                    mobileActions
+                case .providers:
+                    mobileProvidersSections
+                case .context:
+                    mobileContextSection
+                case .advanced:
+                    mobileAdvancedSection
+                case .localModels:
+                    mobileLocalModelsSection
+                case .tools:
+                    mobileToolsSections
+                case .voice:
+                    mobileVoiceSection
+                }
             }
+            .listRowBackground(style.surface)
         }
+        .settingsPageBackground(style)
+        .chatSettingsStyle(style)
         .navigationTitle(page.rawValue)
         .onDisappear { saveMobileSettings() }
         .sheet(isPresented: $isEditingSystemMessage) {
             SystemMessageEditor(systemMessage: $viewModel.systemMessage)
+                .chatSettingsStyle(style)
         }
         .sheet(isPresented: $showingOllamaSettings) {
             ollamaSettingsPresentation.makeView()
@@ -365,6 +382,7 @@ public struct ChatSettingsView: View {
         }
         .sheet(isPresented: $isEditingSystemMessage) {
             SystemMessageEditor(systemMessage: $viewModel.systemMessage)
+                .chatSettingsStyle(style)
         }
         .sheet(isPresented: $showingOllamaSettings) {
             ollamaSettingsPresentation.makeView()
@@ -1050,9 +1068,9 @@ public struct ChatSettingsView: View {
                             .padding(10)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(
-                                RoundedRectangle(cornerRadius: 8)
+                                RoundedRectangle(cornerRadius: style.resolvedCardRadius)
                                 #if os(macOS)
-                                    .fill(colorScheme == .dark ? Color(.textBackgroundColor) : Color(.controlBackgroundColor))
+                                    .fill(style.resolvedPreviewSurface(colorScheme))
                                 #endif
                             )
                     }
@@ -1265,9 +1283,9 @@ public struct ChatSettingsView: View {
                     .frame(maxWidth: 300, alignment: .leading)
                     .padding()
                     .background(
-                        RoundedRectangle(cornerRadius: 8)
+                        RoundedRectangle(cornerRadius: style.resolvedCardRadius)
                         #if os(macOS)
-                            .fill(colorScheme == .dark ? Color(.controlBackgroundColor) : Color.white)
+                            .fill(style.resolvedButtonSurface(colorScheme))
                         #endif
                             .shadow(color: .black.opacity(0.1), radius: 1, x: 0, y: 1)
                     )
@@ -1380,6 +1398,7 @@ private extension View {
 struct SystemMessageEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.chatSettingsStyle) private var style
     @Binding var systemMessage: String
     @State private var editedMessage: String = ""
 
@@ -1407,12 +1426,12 @@ struct SystemMessageEditor: View {
                 .font(.body)
                 .padding(8)
                 .background(
-                    RoundedRectangle(cornerRadius: 8)
+                    RoundedRectangle(cornerRadius: style.resolvedCardRadius)
                         .strokeBorder(Color.gray.opacity(0.3), lineWidth: 1)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(Color.blue.opacity(0.5), lineWidth: editedMessage != systemMessage ? 2 : 0)
+                    RoundedRectangle(cornerRadius: style.resolvedCardRadius)
+                        .stroke(style.resolvedIconTint.opacity(0.5), lineWidth: editedMessage != systemMessage ? 2 : 0)
                 )
                 .frame(minHeight: 250)
 
@@ -1458,7 +1477,7 @@ struct SystemMessageEditor: View {
         .padding(24)
         .frame(minWidth: 600, minHeight: 400)
         #if os(macOS)
-        .background(colorScheme == .dark ? Color(.windowBackgroundColor) : Color(.textBackgroundColor))
+        .background(style.resolvedDetailBackground(colorScheme))
         #endif
         .onAppear {
             editedMessage = systemMessage
@@ -2093,7 +2112,7 @@ extension ChatSettingsView {
     ) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon)
-                .foregroundColor(.blue)
+                .foregroundColor(style.resolvedIconTint)
                 .frame(width: 24, height: 24)
 
             VStack(alignment: .leading, spacing: 4) {
