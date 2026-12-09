@@ -161,6 +161,12 @@ public struct AccountBackendConfiguration: Equatable {
         provider == .openAI ? .codexHelper : .claudeCodeBackend
     }
 
+    /// The Codex helper's base URL, checked the same way as before any authenticated
+    /// request: HTTP on a loopback host with an explicit port.
+    public func validatedCodexHelperBaseURL() throws -> URL {
+        try validatedBaseURL(for: .codexHelper)
+    }
+
     private func validatedBaseURL(for destination: AccountBackendDestination) throws -> URL {
         let url = destination == .codexHelper ? codexHelperBaseURL : baseURL
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),

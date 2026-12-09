@@ -116,6 +116,49 @@ final class HelperLauncherTests: XCTestCase {
         XCTAssertEqual(HelperProbeResult.classify(statusCode: 401, body: Data()), .otherProgram)
     }
 
+    // MARK: Probing only the helper's validated address
+
+    private func probe(
+        helperURL: String,
+        token: String,
+        respond: @escaping (URLRequest) -> (Int, String)
+    ) async -> (HelperProbeResult, [URLRequest]) {
+        ProbeURLProtocol.reset(respond: respond)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ProbeURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let result = await HelperLauncher.probeHelper(
+            configuration: AccountBackendConfiguration(codexHelperBaseURL: URL(string: helperURL)!, codexHelperToken: token),
+            session: session
+        )
+        return (result, ProbeURLProtocol.requests)
+    }
+
+    func testProbeNeverContactsANonLoopbackAddress() async {
+        let (result, requests) = await probe(helperURL: "http://example.com:8765", token: "secret-token") { _ in (200, #"{"status":"ok","version":1}"#) }
+        XCTAssertEqual(result, .nothing)
+        XCTAssertTrue(requests.isEmpty, "The token must not leave the machine")
+
+        let (httpsResult, httpsRequests) = await probe(helperURL: "https://127.0.0.1:8765", token: "secret-token") { _ in (200, "") }
+        XCTAssertEqual(httpsResult, .nothing)
+        XCTAssertTrue(httpsRequests.isEmpty)
+    }
+
+    func testProbeSendsTheTokenToTheValidatedHelper() async throws {
+        let (result, requests) = await probe(helperURL: "http://127.0.0.1:8765", token: "secret-token") { _ in (200, #"{"status":"ok","version":1}"#) }
+        XCTAssertEqual(result, .helper)
+        let request = try XCTUnwrap(requests.first)
+        XCTAssertEqual(request.url?.absoluteString, "http://127.0.0.1:8765/health")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret-token")
+    }
+
+    func testUnpairedProbeSendsNoTokenAndRecognisesTheHelper() async throws {
+        let (result, requests) = await probe(helperURL: "http://127.0.0.1:8765", token: "") { _ in (401, #"{"error":"Unauthorized."}"#) }
+        XCTAssertEqual(result, .helper)
+        XCTAssertNil(try XCTUnwrap(requests.first).value(forHTTPHeaderField: "Authorization"))
+    }
+
     // MARK: Launching
 
     func testLaunchOpensTheHelperAndWaitsForItToAnswer() async {
@@ -257,5 +300,40 @@ final class HelperLauncherTests: XCTestCase {
             HelperPromptPolicy.startupPrompt(availability: .stopped(appURL: appURL), isPaired: true, declinedBefore: false)
         )
     }
+}
+/// Answers probe requests and records them, so a test can see what was sent where.
+private final class ProbeURLProtocol: URLProtocol {
+    private static let lock = NSLock()
+    private static var respond: ((URLRequest) -> (Int, String))?
+    private static var recorded: [URLRequest] = []
+
+    static var requests: [URLRequest] { lock.lock(); defer { lock.unlock() }; return recorded }
+
+    static func reset(respond: @escaping (URLRequest) -> (Int, String)) {
+        lock.lock(); defer { lock.unlock() }
+        self.respond = respond
+        recorded = []
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.lock.lock()
+        Self.recorded.append(request)
+        let respond = Self.respond
+        Self.lock.unlock()
+        guard let respond, let url = request.url else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
+        }
+        let (status, body) = respond(request)
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
 #endif

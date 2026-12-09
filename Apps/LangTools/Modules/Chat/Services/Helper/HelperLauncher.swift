@@ -138,7 +138,7 @@ public final class HelperLauncher: ObservableObject {
     private let sleep: @Sendable (TimeInterval) async throws -> Void
 
     public init(
-        probe: @escaping @Sendable () async -> HelperProbeResult = HelperLauncher.probeHelper,
+        probe: @escaping @Sendable () async -> HelperProbeResult = { await HelperLauncher.probeHelper() },
         address: @escaping @MainActor () -> String = HelperLauncher.helperAddress,
         locate: @escaping @MainActor () -> URL? = HelperLauncher.locateHelper,
         open: @escaping @MainActor (URL) async throws -> Void = HelperLauncher.openHelper,
@@ -256,16 +256,22 @@ public final class HelperLauncher: ObservableObject {
 
     // MARK: Real seams
 
-    /// What answers at the helper's address. Sends the saved token when there is one;
-    /// an unpaired app still recognises the helper by its 401.
-    public nonisolated static func probeHelper() async -> HelperProbeResult {
-        var request = URLRequest(url: UserDefaults.codexHelperBaseURL.appending(path: "/health"))
+    /// What answers at the helper's address. Asks only an address that passes the same
+    /// check as every other helper request (HTTP, loopback, explicit port), and attaches
+    /// the token only through that validated route. An unpaired app still recognises
+    /// the helper by its 401.
+    public nonisolated static func probeHelper(
+        configuration: AccountBackendConfiguration = AccountBackendConfiguration(),
+        session: URLSession = LoopbackURLSession.shared
+    ) async -> HelperProbeResult {
+        // Settings may hold any URL; never send a request, let alone the token, elsewhere.
+        guard let baseURL = try? configuration.validatedCodexHelperBaseURL() else { return .nothing }
+        var request = URLRequest(url: baseURL.appending(path: "/health"))
         request.timeoutInterval = 1.5
-        let token = UserDefaults.codexHelperToken
-        if token.isEmpty == false {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let route = try? configuration.codexHelperRoute() {
+            request.setValue("Bearer \(route.credential.value)", forHTTPHeaderField: "Authorization")
         }
-        guard let (data, response) = try? await LoopbackURLSession.shared.data(for: request),
+        guard let (data, response) = try? await session.data(for: request),
               let http = response as? HTTPURLResponse else { return .nothing }
         return HelperProbeResult.classify(statusCode: http.statusCode, body: data)
     }
