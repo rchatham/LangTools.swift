@@ -172,8 +172,8 @@ enum MessageRowCodec {
         return roots.map(build)
     }
 
-    /// Chronological order with deterministic tie-breaks. Kept identical to
-    /// Botsworth's legacy store so imported conversations keep their order.
+    /// Chronological order with deterministic tie-breaks. Importers rely on
+    /// it staying stable, so imported conversations keep their order.
     static func isOrdered(_ lhs: MessageRow, _ rhs: MessageRow) -> Bool {
         if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
         if lhs.sortOrder != rhs.sortOrder { return lhs.sortOrder < rhs.sortOrder }

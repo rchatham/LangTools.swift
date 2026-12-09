@@ -2,8 +2,7 @@
 //  ChatHistoryExporter.swift
 //  ChatHistory
 //
-//  Ported from Botsworth's MessageExportService. Markdown and plain text are
-//  for reading; JSON is a versioned document that can be imported again.
+//  Markdown and plain text are for reading; JSON is a versioned document that can be imported again.
 //
 
 import Foundation
@@ -91,7 +90,7 @@ public struct ConversationExportDocument: Codable {
 }
 
 public struct ChatHistoryExporter {
-    /// Shown in export footers, for example "Botsworth".
+    /// Shown in export footers, for example "LangTools".
     public var appName: String
     public var now: () -> Date
 

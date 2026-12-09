@@ -5,7 +5,7 @@ import XCTest
 import ChatUI
 
 /// `FailedPromptHandling.keepWithRetry` and the send events a host can
-/// observe (Botsworth's reply activity).
+/// observe (for example, to show that a reply is pending).
 @MainActor
 final class ChatSessionFailedPromptTests: XCTestCase {
     private var storage: InMemoryChatHistoryStorage!

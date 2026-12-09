@@ -3,9 +3,8 @@
 //  ChatHistory
 //
 //  One live conversation: a `MessageService` plus the pipeline that makes its
-//  transcript durable. Ported from Botsworth's `PersistentMessageService`,
-//  narrowed from "every conversation in a window" to exactly one conversation
-//  shared by every window and by headless runs.
+//  transcript durable. It covers exactly one conversation, shared by every
+//  window and by headless runs.
 //
 
 import Combine
