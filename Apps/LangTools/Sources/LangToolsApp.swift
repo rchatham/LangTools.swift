@@ -58,6 +58,15 @@ struct LangToolsApp: App {
         if !fixtureActive {
             initializeOllama()
             CompatibleModelCatalog.shared.refreshInBackground()
+            #if os(macOS)
+            // Worker subagents come from the paired LangTools Helper; without one this
+            // finds none, and Settings → Tools can refresh once the helper is running.
+            Task { @MainActor in
+                await WorkerSubagentTools.shared.refresh()
+                // Offers to launch the helper when it has been paired but isn't up.
+                await HelperLauncher.shared.promptAtStartupIfNeeded()
+            }
+            #endif
         }
     }
 
@@ -70,6 +79,7 @@ struct LangToolsApp: App {
                 }
                 .fixtureConditionalPairingAlert()
                 .mobileHelperPairingPresentation()
+                .helperLaunchPresentation()
         }
         #else
         WindowGroup {
@@ -287,6 +297,18 @@ extension MessageService: @retroactive ChatMessageService {
     public typealias ChatMessage = Message
 
     public func handleError(error: any Error) -> ChatAlertInfo? {
+        #if os(macOS)
+        if error.isHelperNotRunning {
+            return ChatAlertInfo(
+                title: "LangTools Helper Not Running",
+                button: ButtonInfo(text: "Launch Helper", action: { _ in
+                    // With no copy to open, this asks to install it instead.
+                    Task { @MainActor in await HelperLauncher.shared.launch() }
+                }),
+                message: "This model is reached through the LangTools Helper, which isn't running."
+            )
+        }
+        #endif
         if error is MobileHelperError {
             return ChatAlertInfo(title: "Paired Helper", message: error.localizedDescription)
         }

@@ -5,6 +5,8 @@ SWIFT_VERSION ?= 5.9
 CODEX_HELPER_PORT ?= 8765
 CODEX_HELPER_TOKEN_FILE ?= $(HOME)/.langtools/helper-token
 HELPER_APP ?= build/LangTools Helper.app
+# Shared with the app's "Bundle LangToolsCLI" build phase, which embeds the same helper.
+HELPER_INFO_PLIST := cli/Support/LangToolsHelper-Info.plist
 
 help:
 	@echo "LangTools.swift Commands"
@@ -50,7 +52,7 @@ helper-app:
 	rm -rf "$(HELPER_APP)"
 	mkdir -p "$(HELPER_APP)/Contents/MacOS"
 	cp cli/.build/release/LangToolsHelper "$(HELPER_APP)/Contents/MacOS/LangToolsHelper"
-	printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n\t<key>CFBundleName</key>\n\t<string>LangTools Helper</string>\n\t<key>CFBundleIdentifier</key>\n\t<string>com.reidchatham.langtools.helper</string>\n\t<key>CFBundleExecutable</key>\n\t<string>LangToolsHelper</string>\n\t<key>CFBundlePackageType</key>\n\t<string>APPL</string>\n\t<key>CFBundleShortVersionString</key>\n\t<string>1.0</string>\n\t<key>CFBundleVersion</key>\n\t<string>1</string>\n\t<key>CFBundleInfoDictionaryVersion</key>\n\t<string>6.0</string>\n\t<key>LSUIElement</key>\n\t<true/>\n\t<key>NSHighResolutionCapable</key>\n\t<true/>\n\t<key>LSMinimumSystemVersion</key>\n\t<string>14.0</string>\n</dict>\n</plist>\n' > "$(HELPER_APP)/Contents/Info.plist"
+	cp "$(HELPER_INFO_PLIST)" "$(HELPER_APP)/Contents/Info.plist"
 	codesign --force --deep -s - "$(HELPER_APP)"
 	@echo "Built helper app: $(HELPER_APP)"
 

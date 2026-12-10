@@ -10,7 +10,40 @@ From the repository root:
 
 ```bash
 git submodule update --init --recursive
+swift build --package-path cli   # macOS: the CLI and LangTools Helper the app bundles
 open LangTools.xcworkspace
+```
+
+The macOS build copies two things from `cli/.build/debug` into the app's
+`Contents/Helpers`: the `langtools` CLI (the build fails without it) and
+`LangTools Helper.app` (the build warns without it).
+
+### LangTools Helper
+
+Codex account sign-in and worker subagents go through the
+[LangTools Helper](../../cli/README.md#menu-bar-helper-app), a menu-bar app. The macOS
+app starts the bundled copy for you: **Settings → General → Codex Helper** and
+**Settings → Tools → Worker Subagents** show whether it is running, with a
+**Launch Helper** button. The app also offers to launch it at start-up once you have
+paired, and when a request fails because it isn't running. A build without the helper
+shows the install steps instead.
+
+| Stopped | Running |
+| --- | --- |
+| ![Worker Subagents in Settings → Tools, showing that the LangTools Helper isn't running, with a Launch Helper button.](../../docs/images/langtools-helper-status-stopped.png) | ![The same row after Launch Helper, showing that the LangTools Helper is running.](../../docs/images/langtools-helper-status-running.png) |
+
+`LangToolsAppUITests/testHelperStatusScreenshots` captures these against the UI-test
+fixture, which never starts a real helper. The fixture only runs in the dedicated
+fixture bundle, so build the UI tests with its identifier:
+
+```bash
+xcodebuild -workspace LangTools.xcworkspace -scheme LangToolsAppUITests \
+  -destination 'platform=macOS' \
+  -only-testing:LangToolsAppUITests/LangToolsAppUITests/testHelperStatusScreenshots \
+  -resultBundlePath /tmp/HelperStatus.xcresult \
+  LANGTOOLS_APP_BUNDLE_IDENTIFIER=com.reidchatham.LangTools-Example-UIFixture \
+  CODE_SIGN_IDENTITY=- test
+xcrun xcresulttool export attachments --path /tmp/HelperStatus.xcresult --output-path /tmp/HelperStatus
 ```
 
 Select **LangToolsApp**, then My Mac or an iOS simulator/device. The standalone
@@ -53,6 +86,26 @@ service remains `com.reidchatham.LangTools_Example`. This intentionally preserve
 existing preferences, app-container identity, and credential lookup. The test bundle
 IDs, signing team, deployment versions, and sandbox entitlements are also retained.
 A future identifier change needs an explicit migration/distribution decision.
+
+### Keychain access
+
+API keys, account sessions, and the Codex helper token are kept in one Keychain item
+(`LangTools.secretVault.v1`) under that service, managed by `SecretVault`
+(`Modules/ToolKit/SecretVault.swift`), so the app touches the Keychain as little as possible:
+
+- Checking which providers are configured uses an attributes-only query. It never reads
+  secret data, so launching the app and drawing the model picker never prompt.
+- Secret data is read only when a value is needed (for example, the first request to a
+  provider), at most once per launch, and from one item, so there is at most one access
+  prompt per launch instead of one per credential per read.
+- Writes that would not change a value are skipped.
+- On macOS the item lives in the data protection Keychain when the build is signed with a
+  team (the Xcode app target is). Those items never show the "wants to use your
+  confidential information" dialog. Unsigned builds fall back to the login Keychain.
+
+Credentials saved by earlier versions as one item each are moved into the vault the first
+time each one is needed, so an upgrade can prompt once for each existing credential, one
+time only.
 
 The ChatUI gitlink revision is retained while its submodule section and checkout path
 move to `Apps/LangTools/ChatUI`. For existing checkouts, save any submodule changes

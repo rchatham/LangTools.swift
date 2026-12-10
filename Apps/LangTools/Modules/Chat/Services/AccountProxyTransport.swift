@@ -209,7 +209,7 @@ public final class AccountProxyTransport: ConversationAwareAccountProxyTransport
 
         if let urlError = error as? URLError,
            urlError.code == .cannotConnectToHost || urlError.code == .networkConnectionLost || urlError.code == .timedOut {
-            return .accountProxyTransportFailed("Codex helper is not running. From the cli package, run: swift run LangToolsCLI serve")
+            return .helperNotRunning
         }
 
         return .accountProxyTransportFailed(error.localizedDescription)

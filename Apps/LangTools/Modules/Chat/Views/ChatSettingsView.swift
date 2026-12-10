@@ -15,6 +15,9 @@ public struct ChatSettingsView: View {
     @State private var selectedTab: SettingsTab = .general
     @State private var selectedCustomTab: String? = nil
     @ObservedObject private var pairingCoordinator = CodexHelperPairingCoordinator.shared
+    #if os(macOS)
+    @ObservedObject private var helperLauncher = HelperLauncher.shared
+    #endif
 
     public enum SettingsTab: String, CaseIterable, Identifiable {
         case general = "General"
@@ -559,12 +562,20 @@ public struct ChatSettingsView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("Codex Helper")
                                     .font(.headline)
-                                Text("Run one of these in Terminal before using OpenAI account-backed Codex models, or pair with one click from the helper app's menu:")
+                                Text("OpenAI account-backed Codex models need the LangTools Helper running. Once it is, pair with one click from its menu-bar icon.")
                                     .font(.subheadline)
                                     .foregroundColor(.secondary)
-                                Text(viewModel.codexHelperCommand)
-                                    .font(.system(.caption, design: .monospaced))
-                                    .textSelection(.enabled)
+                                #if os(macOS)
+                                HelperStatusRow()
+                                if helperLauncher.availability == .notInstalled {
+                                    Text("This copy of LangTools was built without the helper. From a checkout, run one of these in Terminal:")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                    Text(viewModel.codexHelperCommand)
+                                        .font(.system(.caption, design: .monospaced))
+                                        .textSelection(.enabled)
+                                }
+                                #endif
                                 pairingStatusRow
                                 TextField("Codex Helper URL", text: $viewModel.codexHelperBaseURLString)
                                     .textFieldStyle(.roundedBorder)
@@ -1750,6 +1761,11 @@ extension ChatSettingsView {
                         .font(.callout)
                         .padding(.vertical, 8)
                 }
+
+                #if os(macOS)
+                // Subagents the paired LangTools Helper runs on langtools-agent workers.
+                WorkerSubagentsSettingsBox()
+                #endif
 
                 // Rich Content Cards toggle (independent of tools master switch)
                 GroupBox {
