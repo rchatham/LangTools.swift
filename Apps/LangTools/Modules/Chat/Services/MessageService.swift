@@ -316,6 +316,21 @@ public class MessageService {
     /// Register this from the app target to keep `Chat` agnostic of specific agents.
     public var agentResultParser: ((_ result: String, _ agentName: String) -> Message?)?
 
+    /// Extra instructions appended to the system prompt on every request, or `nil` for none.
+    /// Read when each send starts, so a host setting takes effect on the next message.
+    public var systemPromptAddition: (() -> String?)?
+
+    /// Rewrites assistant text as it streams, before it is shown, persisted or sent back as history.
+    ///
+    /// Receives everything the model has written so far for one message, that message's id, and
+    /// whether the text is final; returns the text to keep. Hosts use it to lift their own markup
+    /// out of a reply. The raw text keeps accumulating, so each call sees all of it.
+    ///
+    /// Once the send ends (finished, stopped or failed), every message it streamed gets one more
+    /// call with `isFinal` set and its complete raw text. Text a host held back while streaming,
+    /// such as an unfinished tag, can then be kept. `nil` keeps the text as written.
+    public var assistantTextTransform: ((_ text: String, _ messageID: UUID, _ isFinal: Bool) -> String)?
+
     /// Snapshot of tools filtered by the enabled-id set, intersected with
     /// supplied tools and supplemented by non-agent configurations.
     /// Legacy providers delegate dynamically to the main-actor ToolManager.
@@ -462,6 +477,8 @@ public class MessageService {
         var generatedMessageIDs: Set<UUID> = []
         var toolBreakOccurred = false
         let toolCallTracker = RequestToolCallTracker()
+        // Raw streamed text per message, for the transform's final pass.
+        var streamedText: [UUID: String] = [:]
         // Enforce the configured iteration budget before callbacks run so
         // over-limit calls fail fast instead of executing.
         let toolBudget = ToolIterationBudget(maxIterations: dependencies.maxToolIterations())
@@ -559,7 +576,8 @@ public class MessageService {
                 let trimmed = content.trimingTrailingNewlines()
 
                 if anchorIsStreamable, let anchor {
-                    anchor.contentType = .string(trimmed)
+                    streamedText[anchor.uuid] = trimmed
+                    anchor.contentType = .string(assistantText(trimmed, for: anchor.uuid))
                     notifyMessageUpdated(anchor, keepsToolCallsInHistory: keepsToolCallsInHistory)
                 } else {
                     if toolBreakOccurred {
@@ -569,7 +587,14 @@ public class MessageService {
                         )
                         toolBreakOccurred = false
                     }
-                    let responseMessage = Message(role: .assistant, contentType: .string(trimmed), responseToMessageID: userMessageID)
+                    let responseID = UUID()
+                    streamedText[responseID] = trimmed
+                    let responseMessage = Message(
+                        uuid: responseID,
+                        role: .assistant,
+                        contentType: .string(assistantText(trimmed, for: responseID)),
+                        responseToMessageID: userMessageID
+                    )
                     anchorMessageID = responseMessage.uuid
                     assistantMessageIDs.insert(responseMessage.uuid)
                     generatedMessageIDs.insert(responseMessage.uuid)
@@ -590,6 +615,7 @@ public class MessageService {
             )
             if let anchorMessageID { assistantMessageIDs.insert(anchorMessageID) }
             assistantMessageIDs.formUnion(toolCallTracker.trackedAnchorMessageIDs)
+            finalizeAssistantText(streamedText, keepsToolCallsInHistory: keepsToolCallsInHistory)
             clearToolHistoryIfNeeded(
                 in: assistantMessageIDs,
                 keepsToolCallsInHistory: keepsToolCallsInHistory
@@ -617,6 +643,7 @@ public class MessageService {
             )
             if let anchorMessageID { assistantMessageIDs.insert(anchorMessageID) }
             assistantMessageIDs.formUnion(toolCallTracker.trackedAnchorMessageIDs)
+            finalizeAssistantText(streamedText, keepsToolCallsInHistory: keepsToolCallsInHistory)
             clearToolHistoryIfNeeded(
                 in: assistantMessageIDs,
                 keepsToolCallsInHistory: keepsToolCallsInHistory
@@ -695,7 +722,27 @@ public class MessageService {
         }
 
         prompt += "\n\nWhen agent tools return results, those results are displayed visually to the user as content cards. Do not repeat or summarize information already shown in the cards. You may add a brief natural-language acknowledgment but should not list out details the user can already see. Answer follow-up questions about the content if asked. If an agent tool returns an error, explain the error to the user."
+        if let addition = systemPromptAddition?()?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !addition.isEmpty {
+            prompt += "\n\n" + addition
+        }
         return prompt
+    }
+
+    private func assistantText(_ text: String, for messageID: UUID) -> String {
+        assistantTextTransform?(text, messageID, false) ?? text
+    }
+
+    /// Gives the transform the complete raw text of each message this send streamed.
+    private func finalizeAssistantText(_ streamedText: [UUID: String], keepsToolCallsInHistory: Bool) {
+        guard let assistantTextTransform else { return }
+        for (messageID, raw) in streamedText {
+            guard let message = assistantMessage(withID: messageID) else { continue }
+            let final = assistantTextTransform(raw, messageID, true)
+            guard message.text != final else { continue }
+            message.contentType = .string(final)
+            notifyMessageUpdated(message, keepsToolCallsInHistory: keepsToolCallsInHistory)
+        }
     }
 
     public func deleteMessage(id: UUID) {
