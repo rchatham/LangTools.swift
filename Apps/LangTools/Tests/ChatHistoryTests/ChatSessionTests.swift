@@ -1,3 +1,4 @@
+import ChatUI
 import Foundation
 import XCTest
 @testable import Chat
@@ -49,6 +50,22 @@ final class ChatSessionTests: XCTestCase {
         XCTAssertEqual(try stored(session.conversationID).map(\.text), ["Hi", "Hello there"])
         XCTAssertEqual(saves, 1, "One terminal save, no debounced saves")
         XCTAssertFalse(session.hasPendingPersistence)
+    }
+
+    func testAReplyFromASecondAuthorIsStoredAfterTheFirst() async throws {
+        var author: ChatMessageAuthor? = ChatMessageAuthor(id: "a", name: "Ada")
+        let manager = ChatSessionManager(storage: storage, hooks: TestHooks.make(client: client, author: { author }), timing: .manual)
+        let session = try storedSession(manager)
+        client.replies = [.text("From Ada"), .text("From Bo")]
+
+        try await session.send(message: "Both of you?", stream: true)
+        author = ChatMessageAuthor(id: "b", name: "Bo")
+        try await session.replyOperation(stream: true).waitForCompletion()
+
+        let messages = try stored(session.conversationID)
+        XCTAssertEqual(messages.map(\.text), ["Both of you?", "From Ada", "From Bo"])
+        XCTAssertEqual(messages.map(\.author?.name), [nil, "Ada", "Bo"])
+        XCTAssertEqual(messages[2].responseToMessageID, messages[0].uuid)
     }
 
     func testClosedStoredSessionRejectsSendsBeforeCallingTheProvider() async throws {

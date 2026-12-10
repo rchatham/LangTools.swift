@@ -272,6 +272,10 @@ public class MessageService {
         public let maxToolIterations: () -> Int?
         public let enabledTools: () -> [OpenAI.Tool]?
         public let toolConfigurations: () -> [ToolConfiguration]
+        /// Who writes the replies of a send, read once when the send starts.
+        /// `nil` (the default) leaves replies unattributed, as in a
+        /// conversation with one assistant.
+        public let messageAuthor: () -> ChatMessageAuthor?
 
         public init(
             selectedModel: @escaping () -> Model,
@@ -279,7 +283,8 @@ public class MessageService {
             keepsToolCallsInHistory: @escaping () -> Bool,
             maxToolIterations: @escaping () -> Int?,
             enabledTools: @escaping () -> [OpenAI.Tool]?,
-            toolConfigurations: @escaping () -> [ToolConfiguration]
+            toolConfigurations: @escaping () -> [ToolConfiguration],
+            messageAuthor: @escaping () -> ChatMessageAuthor? = { nil }
         ) {
             self.selectedModel = selectedModel
             self.conversationSettings = conversationSettings
@@ -287,6 +292,7 @@ public class MessageService {
             self.maxToolIterations = maxToolIterations
             self.enabledTools = enabledTools
             self.toolConfigurations = toolConfigurations
+            self.messageAuthor = messageAuthor
         }
     }
 
@@ -308,6 +314,8 @@ public class MessageService {
     /// The prompt each active send answers, keyed by send id. A request
     /// preparer must not fold another send's unfinished turn into a summary.
     private var activeSendPromptIDs: [UUID: UUID] = [:]
+    /// The author of each active send's replies, keyed by send id.
+    private var activeSendAuthors: [UUID: ChatMessageAuthor] = [:]
     /// Generated messages owned by failed attempts, keyed by the stable user message id.
     /// This is intentionally ephemeral and excluded from persisted conversation history.
     private var failedAttemptGeneratedMessageIDs: [UUID: Set<UUID>] = [:]
@@ -405,6 +413,24 @@ public class MessageService {
         return makeSendOperation(userMessage: userMessage, stream: stream)
     }
 
+    /// Asks for another reply to the latest prompt without adding a message,
+    /// for conversations where several assistants answer the same prompt in
+    /// turn. The request carries every message so far, including earlier
+    /// replies to that prompt, and the new reply goes at the end.
+    public func replyOperation(stream: Bool = false) throws -> ChatSendOperation {
+        guard let prompt = messages.last(where: \.isUser), prompt.sendFailure == nil else {
+            throw ReplyError.noPrompt
+        }
+        return makeSendOperation(userMessage: prompt, stream: stream)
+    }
+
+    public enum ReplyError: LocalizedError, Equatable {
+        /// There is no prompt to reply to, or the latest one failed to send.
+        case noPrompt
+
+        public var errorDescription: String? { "There's no message to reply to." }
+    }
+
     public func retryOperation(messageID: UUID, stream: Bool = false) throws -> ChatSendOperation {
         guard let userMessage = messages.first(where: { $0.uuid == messageID && $0.isUser }),
               userMessage.sendFailure != nil
@@ -435,6 +461,9 @@ public class MessageService {
         let requestSnapshot = requestMessages(
             keepsToolCallsInHistory: dependencies.keepsToolCallsInHistory()
         )
+        if let author = dependencies.messageAuthor() {
+            activeSendAuthors[sendID] = author
+        }
 
         let completion = Task { @MainActor in
             defer {
@@ -634,7 +663,12 @@ public class MessageService {
                         )
                         toolBreakOccurred = false
                     }
-                    let responseMessage = Message(role: .assistant, contentType: .string(trimmed), responseToMessageID: userMessageID)
+                    let responseMessage = Message(
+                        role: .assistant,
+                        contentType: .string(trimmed),
+                        responseToMessageID: userMessageID,
+                        author: activeSendAuthors[sendID]
+                    )
                     anchorMessageID = responseMessage.uuid
                     assistantMessageIDs.insert(responseMessage.uuid)
                     generatedMessageIDs.insert(responseMessage.uuid)
@@ -786,6 +820,7 @@ public class MessageService {
     private func removeActiveSend(id: UUID, conversationID: UUID) {
         activeSends[conversationID]?.removeValue(forKey: id)
         activeSendPromptIDs.removeValue(forKey: id)
+        activeSendAuthors.removeValue(forKey: id)
         if activeSends[conversationID]?.isEmpty == true {
             activeSends.removeValue(forKey: conversationID)
         }
@@ -896,6 +931,7 @@ extension MessageService {
     ) {
         let events = eventBuffer.takeEvents(for: sendID, upTo: watermark)
         guard !events.isEmpty else { return }
+        let author = activeSendAuthors[sendID]
 
         for event in events {
             let updatedMessage: Message?
@@ -904,6 +940,7 @@ extension MessageService {
                 let anchor = eventAnchor(
                     for: &anchorMessageID,
                     responseToMessageID: responseToMessageID,
+                    author: author,
                     generatedMessageIDs: &generatedMessageIDs
                 )
                 anchor.applyToolEvent(.toolCalled(selection))
@@ -942,6 +979,7 @@ extension MessageService {
                             for: toolCallTracker,
                             currentAnchorMessageID: anchorMessageID,
                             responseToMessageID: responseToMessageID,
+                            author: author,
                             generatedMessageIDs: &generatedMessageIDs
                         )
                         appendOrphanToolCompletion(result, identity: identity, to: anchor)
@@ -955,6 +993,7 @@ extension MessageService {
                     let anchor = eventAnchor(
                         for: &anchorMessageID,
                         responseToMessageID: responseToMessageID,
+                        author: author,
                         generatedMessageIDs: &generatedMessageIDs
                     )
                     anchor.applyToolEvent(.toolCompleted(result))
@@ -966,6 +1005,7 @@ extension MessageService {
                 let anchor = eventAnchor(
                     for: &anchorMessageID,
                     responseToMessageID: responseToMessageID,
+                    author: author,
                     generatedMessageIDs: &generatedMessageIDs
                 )
                 applyAgentEvent(
@@ -991,6 +1031,7 @@ extension MessageService {
     private func eventAnchor(
         for anchorMessageID: inout UUID?,
         responseToMessageID: UUID?,
+        author: ChatMessageAuthor?,
         generatedMessageIDs: inout Set<UUID>
     ) -> Message {
         if let existing = assistantMessage(withID: anchorMessageID) {
@@ -999,7 +1040,8 @@ extension MessageService {
         let anchor = Message(
             role: .assistant,
             contentType: .null,
-            responseToMessageID: responseToMessageID
+            responseToMessageID: responseToMessageID,
+            author: author
         )
         anchorMessageID = anchor.uuid
         generatedMessageIDs.insert(anchor.uuid)
@@ -1011,6 +1053,7 @@ extension MessageService {
         for tracker: RequestToolCallTracker,
         currentAnchorMessageID: UUID?,
         responseToMessageID: UUID?,
+        author: ChatMessageAuthor?,
         generatedMessageIDs: inout Set<UUID>
     ) -> Message {
         if let anchor = tracker.latestToolAnchor(in: messages) {
@@ -1020,7 +1063,8 @@ extension MessageService {
         let anchor = Message(
             role: .assistant,
             contentType: .null,
-            responseToMessageID: responseToMessageID
+            responseToMessageID: responseToMessageID,
+            author: author
         )
         generatedMessageIDs.insert(anchor.uuid)
         if let currentAnchorMessageID,
@@ -1112,7 +1156,8 @@ extension MessageService {
             contentType: message.contentType,
             imageDetail: message.imageDetail,
             createdAt: message.createdAt,
-            responseToMessageID: message.responseToMessageID
+            responseToMessageID: message.responseToMessageID,
+            author: message.author
         )
         copy.wasResponseStopped = message.wasResponseStopped
         return copy
@@ -1246,6 +1291,7 @@ extension MessageService {
                 last.toolCalls = calls
                 toolBreakOccurred = true
                 cardMessage.responseToMessageID = last.responseToMessageID
+                cardMessage.author = cardMessage.author ?? last.author
                 generatedMessageIDs.insert(cardMessage.uuid)
                 messages.append(cardMessage)
             } else {

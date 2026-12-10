@@ -1,4 +1,5 @@
 import Agents
+import ChatUI
 import Foundation
 import LangTools
 import OpenAI
@@ -68,7 +69,8 @@ enum TestHooks {
     static func make(
         client: ScriptedChatClient,
         removesFailedPrompt: Bool = true,
-        failedPromptHandling: FailedPromptHandling? = nil
+        failedPromptHandling: FailedPromptHandling? = nil,
+        author: @escaping () -> ChatMessageAuthor? = { nil }
     ) -> ChatSessionHooks {
         var hooks = ChatSessionHooks(makeMessageService: { context in
             MessageService(
@@ -86,7 +88,8 @@ enum TestHooks {
                     keepsToolCallsInHistory: { true },
                     maxToolIterations: { nil },
                     enabledTools: { nil },
-                    toolConfigurations: { [] }
+                    toolConfigurations: { [] },
+                    messageAuthor: author
                 )
             )
         })

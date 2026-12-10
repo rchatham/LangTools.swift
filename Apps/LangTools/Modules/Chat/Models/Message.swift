@@ -34,6 +34,9 @@ public final class Message: Codable, Sendable, ObservableObject, Identifiable, E
     /// the cross-provider replay setting. Entries without a recorded service
     /// (legacy history) are treated as same-origin during replay filtering.
     public var providerToolResultServices: [String: APIService] = [:]
+    /// Who wrote this message when several assistants share a conversation.
+    /// `MessageService` stamps it from `Dependencies.messageAuthor`.
+    public var author: ChatMessageAuthor?
     public var id: UUID { uuid }
 
     public var text: String? {
@@ -60,7 +63,7 @@ public final class Message: Codable, Sendable, ObservableObject, Identifiable, E
         }
     }
 
-    public init(uuid: UUID = UUID(), role: Role, contentType: ContentType = .null, imageDetail: ImageDetail? = nil, createdAt: Date = Date(), toolCalls: [ChatToolCall] = [], providerToolResults: [String: String] = [:], providerToolResultServices: [String: APIService] = [:], responseToMessageID: UUID? = nil) {
+    public init(uuid: UUID = UUID(), role: Role, contentType: ContentType = .null, imageDetail: ImageDetail? = nil, createdAt: Date = Date(), toolCalls: [ChatToolCall] = [], providerToolResults: [String: String] = [:], providerToolResultServices: [String: APIService] = [:], responseToMessageID: UUID? = nil, author: ChatMessageAuthor? = nil) {
         self.uuid = uuid
         self.role = role
         self.contentType = contentType
@@ -72,13 +75,14 @@ public final class Message: Codable, Sendable, ObservableObject, Identifiable, E
         self.responseToMessageID = responseToMessageID
         self.providerToolResults = providerToolResults
         self.providerToolResultServices = providerToolResultServices
+        self.author = author
     }
 
     // Helper initializer for regular messages
     public convenience init(text: String, role: Role) { self.init(role: role, contentType: .string(text)) }
 
     // Coding keys for encoding/decoding
-    enum CodingKeys: CodingKey { case uuid, role, contentType, imageDetail, createdAt, toolCalls, providerToolResults, providerToolResultServices, wasResponseStopped, responseToMessageID }
+    enum CodingKeys: CodingKey { case uuid, role, contentType, imageDetail, createdAt, toolCalls, providerToolResults, providerToolResultServices, wasResponseStopped, responseToMessageID, author }
 
     public required init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -93,6 +97,7 @@ public final class Message: Codable, Sendable, ObservableObject, Identifiable, E
         responseToMessageID = try container.decodeIfPresent(UUID.self, forKey: .responseToMessageID)
         providerToolResults = try container.decodeIfPresent([String: String].self, forKey: .providerToolResults) ?? [:]
         providerToolResultServices = try container.decodeIfPresent([String: APIService].self, forKey: .providerToolResultServices) ?? [:]
+        author = try container.decodeIfPresent(ChatMessageAuthor.self, forKey: .author)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -106,6 +111,7 @@ public final class Message: Codable, Sendable, ObservableObject, Identifiable, E
             try container.encode(true, forKey: .wasResponseStopped)
         }
         try container.encodeIfPresent(responseToMessageID, forKey: .responseToMessageID)
+        try container.encodeIfPresent(author, forKey: .author)
         if !toolCalls.isEmpty {
             try container.encode(toolCalls, forKey: .toolCalls)
         }
@@ -127,7 +133,8 @@ public final class Message: Codable, Sendable, ObservableObject, Identifiable, E
         lhs.wasResponseStopped == rhs.wasResponseStopped &&
         lhs.responseToMessageID == rhs.responseToMessageID &&
         lhs.providerToolResults == rhs.providerToolResults &&
-        lhs.providerToolResultServices == rhs.providerToolResultServices
+        lhs.providerToolResultServices == rhs.providerToolResultServices &&
+        lhs.author == rhs.author
     }
 
     public func hash(into hasher: inout Hasher) {
@@ -141,6 +148,7 @@ public final class Message: Codable, Sendable, ObservableObject, Identifiable, E
         hasher.combine(responseToMessageID)
         hasher.combine(providerToolResults)
         hasher.combine(providerToolResultServices)
+        hasher.combine(author)
     }
 
     /// Returns this message when cross-provider replay is allowed. Otherwise
@@ -165,7 +173,8 @@ public final class Message: Codable, Sendable, ObservableObject, Identifiable, E
             toolCalls: toolCalls,
             providerToolResults: keptResults,
             providerToolResultServices: keptServices,
-            responseToMessageID: responseToMessageID
+            responseToMessageID: responseToMessageID,
+            author: author
         )
     }
 }
