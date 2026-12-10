@@ -106,7 +106,8 @@ enum MessageRowCodec {
             toolCalls: message.toolCalls,
             providerToolResults: message.providerToolResults,
             providerToolResultServices: message.providerToolResultServices,
-            responseToMessageID: message.responseToMessageID
+            responseToMessageID: message.responseToMessageID,
+            author: message.author
         )
         copy.wasResponseStopped = message.wasResponseStopped
         return copy

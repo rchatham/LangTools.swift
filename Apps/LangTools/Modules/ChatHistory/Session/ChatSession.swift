@@ -204,6 +204,15 @@ public final class ChatSession: ObservableObject, ChatMessageService {
         return track(inner)
     }
 
+    /// Another reply to the latest prompt, stored like any other; see
+    /// `MessageService.replyOperation(stream:)`. Set the reply's author
+    /// through `MessageService.Dependencies.messageAuthor` before calling.
+    public func replyOperation(stream: Bool = true) throws -> ChatSendOperation {
+        try materializeIfNeeded()
+        try refreshAfterDeletion()
+        return track(try messageService.replyOperation(stream: stream))
+    }
+
     public func retryOperation(messageID: UUID, stream: Bool) throws -> ChatSendOperation {
         try materializeIfNeeded()
         try refreshAfterDeletion()
