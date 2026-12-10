@@ -322,10 +322,14 @@ public class MessageService {
 
     /// Rewrites assistant text as it streams, before it is shown, persisted or sent back as history.
     ///
-    /// Receives everything the model has written so far for one message, and that message's id;
-    /// returns the text to keep. Hosts use it to lift their own markup out of a reply. The raw text
-    /// keeps accumulating, so each call sees all of it. `nil` keeps the text as written.
-    public var assistantTextTransform: ((_ text: String, _ messageID: UUID) -> String)?
+    /// Receives everything the model has written so far for one message, that message's id, and
+    /// whether the text is final; returns the text to keep. Hosts use it to lift their own markup
+    /// out of a reply. The raw text keeps accumulating, so each call sees all of it.
+    ///
+    /// Once the send ends (finished, stopped or failed), every message it streamed gets one more
+    /// call with `isFinal` set and its complete raw text. Text a host held back while streaming,
+    /// such as an unfinished tag, can then be kept. `nil` keeps the text as written.
+    public var assistantTextTransform: ((_ text: String, _ messageID: UUID, _ isFinal: Bool) -> String)?
 
     /// Snapshot of tools filtered by the enabled-id set, intersected with
     /// supplied tools and supplemented by non-agent configurations.
@@ -473,6 +477,8 @@ public class MessageService {
         var generatedMessageIDs: Set<UUID> = []
         var toolBreakOccurred = false
         let toolCallTracker = RequestToolCallTracker()
+        // Raw streamed text per message, for the transform's final pass.
+        var streamedText: [UUID: String] = [:]
         // Enforce the configured iteration budget before callbacks run so
         // over-limit calls fail fast instead of executing.
         let toolBudget = ToolIterationBudget(maxIterations: dependencies.maxToolIterations())
@@ -570,6 +576,7 @@ public class MessageService {
                 let trimmed = content.trimingTrailingNewlines()
 
                 if anchorIsStreamable, let anchor {
+                    streamedText[anchor.uuid] = trimmed
                     anchor.contentType = .string(assistantText(trimmed, for: anchor.uuid))
                     notifyMessageUpdated(anchor, keepsToolCallsInHistory: keepsToolCallsInHistory)
                 } else {
@@ -581,6 +588,7 @@ public class MessageService {
                         toolBreakOccurred = false
                     }
                     let responseID = UUID()
+                    streamedText[responseID] = trimmed
                     let responseMessage = Message(
                         uuid: responseID,
                         role: .assistant,
@@ -607,6 +615,7 @@ public class MessageService {
             )
             if let anchorMessageID { assistantMessageIDs.insert(anchorMessageID) }
             assistantMessageIDs.formUnion(toolCallTracker.trackedAnchorMessageIDs)
+            finalizeAssistantText(streamedText, keepsToolCallsInHistory: keepsToolCallsInHistory)
             clearToolHistoryIfNeeded(
                 in: assistantMessageIDs,
                 keepsToolCallsInHistory: keepsToolCallsInHistory
@@ -634,6 +643,7 @@ public class MessageService {
             )
             if let anchorMessageID { assistantMessageIDs.insert(anchorMessageID) }
             assistantMessageIDs.formUnion(toolCallTracker.trackedAnchorMessageIDs)
+            finalizeAssistantText(streamedText, keepsToolCallsInHistory: keepsToolCallsInHistory)
             clearToolHistoryIfNeeded(
                 in: assistantMessageIDs,
                 keepsToolCallsInHistory: keepsToolCallsInHistory
@@ -720,7 +730,19 @@ public class MessageService {
     }
 
     private func assistantText(_ text: String, for messageID: UUID) -> String {
-        assistantTextTransform?(text, messageID) ?? text
+        assistantTextTransform?(text, messageID, false) ?? text
+    }
+
+    /// Gives the transform the complete raw text of each message this send streamed.
+    private func finalizeAssistantText(_ streamedText: [UUID: String], keepsToolCallsInHistory: Bool) {
+        guard let assistantTextTransform else { return }
+        for (messageID, raw) in streamedText {
+            guard let message = assistantMessage(withID: messageID) else { continue }
+            let final = assistantTextTransform(raw, messageID, true)
+            guard message.text != final else { continue }
+            message.contentType = .string(final)
+            notifyMessageUpdated(message, keepsToolCallsInHistory: keepsToolCallsInHistory)
+        }
     }
 
     public func deleteMessage(id: UUID) {
