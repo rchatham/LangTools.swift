@@ -128,6 +128,7 @@ See individual module README files for detailed documentation and examples:
 - [Agents](Sources/Agents/README.md)
 - [AgentRuntime](Sources/AgentRuntime/README.md) - Run agents from JSON specs with the `langtools-agent` CLI
 - [AgentDeploy](Sources/AgentDeploy/README.md) - Run agent workers in Docker on your machine, servers over SSH, or DigitalOcean
+- [ClaudeAgent](Sources/ClaudeAgent/README.md) - Run the `claude` CLI headless and stream the agent's events (macOS and Linux)
 - [OpenAI](Sources/OpenAI/README.md)
 - [Anthropic](Sources/Anthropic/README.md)
 - [XAI](Sources/XAI/README.md)
