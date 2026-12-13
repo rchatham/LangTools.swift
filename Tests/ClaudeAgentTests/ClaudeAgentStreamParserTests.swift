@@ -31,7 +31,7 @@ final class ClaudeAgentStreamParserTests: XCTestCase {
         ])
 
         guard case .toolResults(let results) = events[2] else { return XCTFail("expected tool results, got \(events[2])") }
-        XCTAssertEqual(results.results, [ClaudeAgentToolResult(toolUseID: "toolu_1", isError: false, text: "# Hello")])
+        XCTAssertEqual(results.results, [ClaudeAgentToolResult(toolUseID: "toolu_1", isError: false, text: "Hello")])
 
         XCTAssertEqual(events[3], .textDelta("The README", sessionID: Fixtures.sessionID))
         XCTAssertEqual(events[4], .apiRetry(ClaudeAgentRetry(attempt: 1, maxRetries: 10, retryDelayMilliseconds: 500, errorStatus: 529)))

@@ -14,7 +14,7 @@ enum Fixtures {
 
     static let assistantToolUseLine = #"{"type":"assistant","uuid":"u-2","session_id":"8f1c2a4e-5b6d-4c3e-9a1b-0d2e3f4a5b6c","parent_tool_use_id":null,"message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"thinking","thinking":""},{"type":"text","text":"Let me look."},{"type":"tool_use","id":"toolu_1","name":"Read","input":{"file_path":"/tmp/work/README.md"}}],"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}}"#
 
-    static let toolResultLine = #"{"type":"user","uuid":"u-3","session_id":"8f1c2a4e-5b6d-4c3e-9a1b-0d2e3f4a5b6c","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":[{"type":"text","text":"# Hello"}],"is_error":false}]}}"#
+    static let toolResultLine = #"{"type":"user","uuid":"u-3","session_id":"8f1c2a4e-5b6d-4c3e-9a1b-0d2e3f4a5b6c","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":[{"type":"text","text":"Hello"}],"is_error":false}]}}"#
 
     static let textDeltaLine = #"{"type":"stream_event","uuid":"u-4","session_id":"8f1c2a4e-5b6d-4c3e-9a1b-0d2e3f4a5b6c","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"The README"}}}"#
 
