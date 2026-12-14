@@ -18,6 +18,10 @@ public struct AgentRunner {
     public var tools: AgentToolRegistry
     public var credentials: AgentCredentials
     public var session: URLSession
+    /// Backends a spec can name in `AgentSpec.backend`. A spec with no backend runs on
+    /// `LangToolsAgentBackend`, built from this runner's providers, tools, credentials and
+    /// session, unless a backend here uses the ID `AgentBackendID.langTools`.
+    public var backends: [any AgentBackend]
     /// Receives each event as it happens, such as to stream progress to a log.
     public var onEvent: (AgentRunResult.Event) -> Void
 
@@ -26,17 +30,19 @@ public struct AgentRunner {
         tools: AgentToolRegistry = .builtIn,
         credentials: AgentCredentials = .environment(),
         session: URLSession = URLSession(configuration: .default),
+        backends: [any AgentBackend] = [],
         onEvent: @escaping (AgentRunResult.Event) -> Void = { _ in }
     ) {
         self.providers = providers
         self.tools = tools
         self.credentials = credentials
         self.session = session
+        self.backends = backends
         self.onEvent = onEvent
     }
 
-    /// Checks everything a run needs without calling the provider: structure, provider,
-    /// model, tools and credentials.
+    /// Checks everything a run needs without starting it: the spec's structure, then whatever
+    /// its backend checks (for LangTools' own loop: provider, model, tools and credentials).
     public func validate(_ spec: AgentSpec) throws {
         _ = try prepare(spec)
     }
@@ -50,23 +56,14 @@ public struct AgentRunner {
             AgentRunResult(agent: spec.name, provider: spec.provider.rawValue, model: spec.model, status: status, output: output, error: error, events: recorder.events, startedAt: startedAt, finishedAt: Date())
         }
 
-        let prepared: Prepared
-        do { prepared = try prepare(spec) }
+        let backend: any AgentBackend
+        do { backend = try prepare(spec) }
         catch { return result(.invalid, error: error.localizedDescription) }
 
-        let context = AgentContext(
-            langTool: prepared.client,
-            model: prepared.model,
-            messages: spec.messages.map(\.langToolsMessage),
-            eventHandler: { recorder.record($0) },
-            parent: nil,
-            tools: nil,
-            // Each SpecAgent carries its own schema; one set here would leak into delegates.
-            responseSchema: nil
-        )
-
         do {
-            let output = try await withTimeout(spec.timeoutSeconds) { try await prepared.agent.execute(context: context) }
+            let output = try await withTimeout(spec.timeoutSeconds) {
+                try await backend.run(spec, eventHandler: { recorder.record($0) })
+            }
             return result(.completed, output: output)
         } catch let error as AgentRuntimeError {
             if case .timedOut = error { return result(.timedOut, error: error.localizedDescription) }
@@ -76,25 +73,26 @@ public struct AgentRunner {
         }
     }
 
-    private struct Prepared {
-        var client: any LangTools
-        var model: any RawRepresentable
-        var agent: SpecAgent
+    /// The backend that runs a spec with this `AgentSpec.backend`, or nil when none is registered.
+    public func backend(for id: AgentBackendID?) -> (any AgentBackend)? {
+        let id = id ?? .langTools
+        if let backend = backends.first(where: { $0.id == id }) { return backend }
+        guard id == .langTools else { return nil }
+        return LangToolsAgentBackend(providers: providers, tools: tools, credentials: credentials, session: session)
     }
 
-    private func prepare(_ spec: AgentSpec) throws -> Prepared {
+    /// Every backend a spec can name, including LangTools' own loop.
+    public var availableBackends: [AgentBackendID] {
+        Array(Set(backends.map(\.id) + [.langTools])).sorted { $0.rawValue < $1.rawValue }
+    }
+
+    private func prepare(_ spec: AgentSpec) throws -> any AgentBackend {
         try spec.validateStructure()
-        let registration = try providers.resolve(spec.provider)
-        guard let model = registration.makeModel(spec.model) else {
-            throw AgentRuntimeError.unknownModel(provider: registration.id.rawValue, model: spec.model)
+        guard let backend = backend(for: spec.backend) else {
+            throw AgentRuntimeError.unknownBackend(spec.backend?.rawValue ?? AgentBackendID.langTools.rawValue, available: availableBackends.map(\.rawValue))
         }
-        let agent = try SpecAgent(spec: spec, tools: tools)
-        let apiKey = credentials.apiKey(for: registration)
-        if registration.requiresAPIKey && apiKey == nil {
-            throw AgentRuntimeError.missingCredential(provider: registration.id.rawValue, environmentVariable: registration.apiKeyEnvironmentVariable)
-        }
-        let client = try registration.makeClient(ProviderConfiguration(apiKey: apiKey, baseURL: spec.baseURL, session: session))
-        return Prepared(client: client, model: model, agent: agent)
+        try backend.validate(spec)
+        return backend
     }
 }
 

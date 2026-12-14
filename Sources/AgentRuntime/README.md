@@ -31,6 +31,7 @@ It has four parts:
 | `name`, `instructions` | yes | The agent's name and system instructions. |
 | `provider` | yes | A registered provider ID. Run `langtools-agent providers` for the list. |
 | `model` | yes | The provider's model ID. OpenAI and OpenAI-compatible providers accept any ID; Anthropic, Gemini and xAI accept the IDs in their `Model` enums. |
+| `backend` | no | The backend that runs the spec. Leave it out to use LangTools' own agent loop (`langtools`). See [Choosing a backend](#choosing-a-backend). |
 | `messages` | yes | The conversation; it must contain at least one user message. Roles are `system`, `user` and `assistant`. |
 | `description` | no | Shown to a parent agent when this agent is a delegate. |
 | `tools` | no | Names of registered tools. Run `langtools-agent tools` for the list. |
@@ -209,6 +210,36 @@ providers.register(ProviderRegistration(
 ```
 
 Set `requiresAPIKey: false` for providers, like a local Ollama server, that work without a key.
+
+## Choosing a backend
+
+A backend is what runs the spec. By default that is LangTools' own agent loop (`LangToolsAgentBackend`): it builds the spec's provider client, runs its tools and delegates in this process, and calls the provider for each turn.
+
+Some agents run their own loop and tools, such as an agent CLI that edits files and runs commands itself. To run one of those from a spec, register a backend with the runner and name it in the spec's `backend` key:
+
+```swift
+struct MyAgentBackend: AgentBackend {
+    var id: AgentBackendID { "my-agent" }
+
+    func validate(_ spec: AgentSpec) throws {
+        // Check what a run needs without starting one: an executable, a key, supported options.
+    }
+
+    func run(_ spec: AgentSpec, eventHandler: @escaping (AgentEvent) -> Void) async throws -> String {
+        // Run the agent, report what it does as AgentEvents, and return its final answer.
+    }
+}
+
+let runner = AgentRunner(providers: .builtIn, backends: [MyAgentBackend()])
+let command = AgentRuntimeCommand(providers: .builtIn, backends: [MyAgentBackend()])
+```
+
+```json
+{ "name": "Coder", "instructions": "Fix the failing test.", "provider": "anthropic", "model": "claude-sonnet-4-6",
+  "backend": "my-agent", "messages": [{ "role": "user", "content": "Make the tests pass." }] }
+```
+
+The runner does the same work for every backend: it checks the spec's structure, applies `timeoutSeconds`, records the events and builds the `AgentRunResult`, so results and webhook deliveries look the same whichever backend ran. An unknown backend makes the spec invalid. Delegates run on their parent's backend. A backend registered with the ID `langtools` replaces LangTools' own loop.
 
 ## Built-in providers
 

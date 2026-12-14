@@ -34,6 +34,8 @@ public struct AgentRuntimeCommand {
 
     public var providers: AgentProviderRegistry
     public var tools: AgentToolRegistry
+    /// Backends a spec can name besides LangTools' own loop.
+    public var backends: [any AgentBackend]
     public var environment: [String: String]
     public var session: URLSession
     public var readFile: (String) throws -> Data
@@ -48,6 +50,7 @@ public struct AgentRuntimeCommand {
     public init(
         providers: AgentProviderRegistry,
         tools: AgentToolRegistry = .builtIn,
+        backends: [any AgentBackend] = [],
         environment: [String: String] = ProcessInfo.processInfo.environment,
         session: URLSession = URLSession(configuration: .default),
         readFile: @escaping (String) throws -> Data = { try Data(contentsOf: URL(fileURLWithPath: $0)) },
@@ -58,6 +61,7 @@ public struct AgentRuntimeCommand {
     ) {
         self.providers = providers
         self.tools = tools
+        self.backends = backends
         self.environment = environment
         self.session = session
         self.readFile = readFile
@@ -164,6 +168,7 @@ public struct AgentRuntimeCommand {
             tools: tools,
             credentials: .environment(environment),
             session: session,
+            backends: backends,
             onEvent: { event in if !quiet { standardError(Self.describe(event)) } }
         )
         var result = await runner.run(spec)
@@ -202,7 +207,7 @@ public struct AgentRuntimeCommand {
         do {
             let spec = try loadSpec(at: path)
             _ = try webhookConfiguration(webhookURL)
-            try AgentRunner(providers: providers, tools: tools, credentials: .environment(environment), session: session).validate(spec)
+            try AgentRunner(providers: providers, tools: tools, credentials: .environment(environment), session: session, backends: backends).validate(spec)
             standardOutput("\(spec.name): ok")
             return .success
         } catch {
@@ -237,7 +242,7 @@ public struct AgentRuntimeCommand {
         guard options.isEmpty else { return usageError("Unexpected arguments: \(options.joined(separator: " "))") }
         if workerOptions.webhookSecret == nil { standardError("warning: \(Self.webhookSecretVariable) is not set; jobs without their own secret get unsigned webhook deliveries.") }
 
-        let runner = AgentRunner(providers: providers, tools: tools, credentials: .environment(environment), session: session)
+        let runner = AgentRunner(providers: providers, tools: tools, credentials: .environment(environment), session: session, backends: backends)
         let session = self.session
         let makeDelivery = makeWebhookDelivery
         let worker = AgentWorker(spool: spool, runner: runner, options: workerOptions, log: standardError, makeWebhookDelivery: { makeDelivery($0, session) })
@@ -272,7 +277,7 @@ public struct AgentRuntimeCommand {
             }
             job.attempts = 0
             // The worker shares this environment, so a missing key or tool is caught now.
-            try AgentRunner(providers: providers, tools: tools, credentials: .environment(environment), session: session).validate(job.spec)
+            try AgentRunner(providers: providers, tools: tools, credentials: .environment(environment), session: session, backends: backends).validate(job.spec)
             try spool.enqueue(job)
             standardOutput(Self.json(["runID": job.runID, "state": AgentSpool.State.queued.rawValue]))
             return .success
