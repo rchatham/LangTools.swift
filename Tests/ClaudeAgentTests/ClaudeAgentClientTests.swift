@@ -47,7 +47,7 @@ final class ClaudeAgentClientTests: XCTestCase {
         env > "$DIR/env.txt"
         cat "$DIR/fixture.ndjson"
         """)
-        let run = try await client.complete(prompt: "Summarize the README.", options: ClaudeAgentOptions(model: "claude-opus-5-5", maxTurns: 3))
+        let run = try await client.complete(prompt: "Summarize the README.", options: ClaudeAgentOptions(model: "claude-sonnet-4-6", maxTurns: 3))
 
         XCTAssertEqual(run.sessionID, Fixtures.sessionID)
         XCTAssertEqual(run.assistantText, ["Let me look.", "The README says hello."])
@@ -56,7 +56,7 @@ final class ClaudeAgentClientTests: XCTestCase {
 
         XCTAssertEqual(try read("stdin.txt"), "Summarize the README.")
         XCTAssertEqual(try read("args.txt").split(separator: "\n").map(String.init),
-                       ClaudeAgentOptions(model: "claude-opus-5-5", maxTurns: 3).arguments)
+                       ClaudeAgentOptions(model: "claude-sonnet-4-6", maxTurns: 3).arguments)
         let env = try read("env.txt")
         XCTAssertTrue(env.contains("ANTHROPIC_API_KEY=sk-test"))
         XCTAssertFalse(env.contains("oauth-secret"))

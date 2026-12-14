@@ -11,7 +11,7 @@ import ClaudeAgent
 
 let client = try ClaudeAgentClient(timeout: 300)   // finds `claude` on PATH
 let options = ClaudeAgentOptions(
-    model: "claude-opus-5-5",
+    model: "claude-sonnet-4-6",
     maxTurns: 8,
     allowedTools: ["Read", "Grep", "Glob"],
     includePartialMessages: true
@@ -38,8 +38,25 @@ Runs default to `--bare`, which skips hooks, CLAUDE.md, plugins and MCP discover
 
 Apps built on this should describe it as "Claude Agent" or "Powered by Claude", not as Claude Code, and are covered by Anthropic's Commercial Terms.
 
+## Running an AgentSpec on Claude Agent
+
+`AgentRuntimeProviders` adds `ClaudeAgentBackend`, so an `AgentSpec` can run on this client instead of LangTools' own loop. `langtools-agent` registers it, and a spec selects it with `"backend": "claude-agent"`:
+
+```json
+{ "name": "Coder", "instructions": "Keep changes small.", "provider": "anthropic", "model": "claude-sonnet-4-6",
+  "backend": "claude-agent", "tools": ["Read", "Edit", "Bash"],
+  "messages": [{ "role": "user", "content": "Make the failing test pass." }] }
+```
+
+```swift
+let backend = ClaudeAgentBackend(workingDirectory: repoURL, options: ClaudeAgentOptions(permissionMode: .acceptEdits, maxTurns: 20))
+let runner = AgentRunner(providers: .builtIn, backends: [backend])
+let result = await runner.run(spec)   // same AgentRunResult and events as any other spec
+```
+
+The spec's `instructions` and system messages are appended to Claude Agent's system prompt, `tools` are Claude Agent tool names passed as `--allowedTools`, `responseSchema` becomes `--json-schema`, and `baseURL` becomes `ANTHROPIC_BASE_URL`. Tool calls and results arrive as `toolCalled`, `toolCompleted` and `error` events. Delegates aren't supported, and `provider` must be `anthropic`.
+
 ## What it doesn't do yet
 
 - Answer permission prompts from Swift. For now use `allowedTools`, `permissionMode`, or an MCP tool passed as `permissionPromptTool`.
 - Keep one process open for a multi-turn session over `--input-format stream-json`. Each run is one process; resume continues a session.
-- Plug into `Agents` or `AgentRuntime` as a backend. That's the next step in the design doc.

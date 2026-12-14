@@ -15,7 +15,7 @@ final class ClaudeAgentStreamParserTests: XCTestCase {
 
         guard case .systemInit(let info) = events[0] else { return XCTFail("expected init, got \(events[0])") }
         XCTAssertEqual(info.sessionID, Fixtures.sessionID)
-        XCTAssertEqual(info.model, "claude-opus-5-5")
+        XCTAssertEqual(info.model, "claude-sonnet-4-6")
         XCTAssertEqual(info.tools, ["Read", "Bash"])
         XCTAssertEqual(info.mcpServers, [ClaudeAgentMCPServerStatus(name: "docs", status: "connected")])
         XCTAssertEqual(info.apiKeySource, "ANTHROPIC_API_KEY")

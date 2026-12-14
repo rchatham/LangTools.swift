@@ -17,7 +17,7 @@ final class ClaudeAgentOptionsTests: XCTestCase {
 
     func testMapsEveryOptionToItsFlag() {
         let options = ClaudeAgentOptions(
-            model: "claude-opus-5-5",
+            model: "claude-sonnet-4-6",
             maxTurns: 4,
             maxBudgetUSD: 1.5,
             allowedTools: ["Read", "Bash(git status:*)"],
@@ -35,7 +35,7 @@ final class ClaudeAgentOptionsTests: XCTestCase {
         XCTAssertEqual(options.arguments, [
             "--bare", "-p", "--output-format", "stream-json", "--verbose",
             "--include-partial-messages",
-            "--model", "claude-opus-5-5",
+            "--model", "claude-sonnet-4-6",
             "--max-turns", "4",
             "--max-budget-usd", "1.5",
             "--allowedTools", "Read,Bash(git status:*)",
