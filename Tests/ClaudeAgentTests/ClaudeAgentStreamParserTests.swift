@@ -4,6 +4,7 @@
 //
 
 import XCTest
+import JSON
 @testable import ClaudeAgent
 
 final class ClaudeAgentStreamParserTests: XCTestCase {

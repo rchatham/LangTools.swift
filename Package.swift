@@ -71,7 +71,7 @@ let package = Package(
         .executableTarget(name: "langtools-agent", dependencies: ["AgentRuntime", "AgentRuntimeProviders"]),
         .target(name: "AgentDeploy", dependencies: ["AgentRuntime", "LangTools", "HelperLink"], exclude: ["README.md"]),
         .executableTarget(name: "langtools-agent-deploy", dependencies: ["AgentDeploy"]),
-        .target(name: "ClaudeAgent", exclude: ["README.md"]),
+        .target(name: "ClaudeAgent", dependencies: [.product(name: "JSON", package: "JSON.swift")], exclude: ["README.md"]),
         .target(name: "TestUtils", dependencies: [.target(name: "LangTools")], path: "Tests/TestUtils", resources: [.process("Resources/")]),
 
         .testTarget(name: "LangToolsTests", dependencies: ["LangTools", "OpenAI", "Anthropic", "TestUtils"]),
@@ -87,7 +87,7 @@ let package = Package(
         .testTarget(name: "AppleIntelligenceTests", dependencies: ["AppleLangTools", "LangTools"]),
         .testTarget(name: "WhisperKitLangToolsTests", dependencies: ["WhisperKitLangTools"]),
         .testTarget(name: "AgentDeployTests", dependencies: ["AgentDeploy", "AgentRuntime", "HelperLink", "LangTools", "OpenAI", .product(name: "JSON", package: "JSON.swift")]),
-        .testTarget(name: "ClaudeAgentTests", dependencies: ["ClaudeAgent"]),
+        .testTarget(name: "ClaudeAgentTests", dependencies: ["ClaudeAgent", .product(name: "JSON", package: "JSON.swift")]),
         .testTarget(name: "AgentRuntimeTests", dependencies: ["AgentRuntime", "AgentRuntimeProviders", "Agents", "LangTools", "OpenAI", "Anthropic", "TestUtils"]),
     ] + (extendedTestsEnabled ? [
         .testTarget(name: "AgentsTests", dependencies: ["Agents", "LangTools", "OpenAI", "TestUtils"]),

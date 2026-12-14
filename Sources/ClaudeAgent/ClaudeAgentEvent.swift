@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import JSON
 
 public enum ClaudeAgentEvent: Equatable, Sendable {
     /// The first message of a run: the session id, model and tools.
@@ -23,7 +24,7 @@ public enum ClaudeAgentEvent: Equatable, Sendable {
     /// The last message of a run.
     case result(ClaudeAgentResult)
     /// Any other message, kept whole.
-    case other(type: String, subtype: String?, message: ClaudeAgentJSON)
+    case other(type: String, subtype: String?, message: JSON)
 }
 
 public struct ClaudeAgentSessionInfo: Equatable, Sendable {
@@ -44,9 +45,9 @@ public struct ClaudeAgentMCPServerStatus: Equatable, Sendable {
 
 public enum ClaudeAgentContentBlock: Equatable, Sendable {
     case text(String)
-    case toolUse(id: String, name: String, input: ClaudeAgentJSON)
+    case toolUse(id: String, name: String, input: JSON)
     case thinking(String)
-    case other(type: String, block: ClaudeAgentJSON)
+    case other(type: String, block: JSON)
 }
 
 public struct ClaudeAgentAssistantMessage: Equatable, Sendable {
@@ -97,13 +98,13 @@ public struct ClaudeAgentResult: Equatable, Sendable {
     /// The final answer's text, on success.
     public var result: String?
     /// The parsed answer when the run had a `jsonSchema`.
-    public var structuredOutput: ClaudeAgentJSON?
+    public var structuredOutput: JSON?
     public var errors: [String]
     public var numTurns: Int?
     public var durationMilliseconds: Int?
     public var totalCostUSD: Double?
     public var stopReason: String?
-    public var usage: ClaudeAgentJSON?
+    public var usage: JSON?
 
     public var isSuccess: Bool { subtype == "success" && !isError }
 }
@@ -111,16 +112,16 @@ public struct ClaudeAgentResult: Equatable, Sendable {
 extension ClaudeAgentEvent {
     /// Decodes one line of stream-json output.
     public init(line: Data) throws {
-        let message: ClaudeAgentJSON
+        let message: JSON
         do {
-            message = try JSONDecoder().decode(ClaudeAgentJSON.self, from: line)
+            message = try JSON(data: line)
         } catch {
             throw ClaudeAgentError.malformedLine(String(decoding: line.prefix(200), as: UTF8.self))
         }
         self.init(message: message)
     }
 
-    init(message: ClaudeAgentJSON) {
+    init(message: JSON) {
         let type = message["type"]?.stringValue ?? ""
         let subtype = message["subtype"]?.stringValue
         let sessionID = message["session_id"]?.stringValue
@@ -194,7 +195,7 @@ extension ClaudeAgentEvent {
         }
     }
 
-    private static func contentBlock(_ block: ClaudeAgentJSON) -> ClaudeAgentContentBlock {
+    private static func contentBlock(_ block: JSON) -> ClaudeAgentContentBlock {
         switch block["type"]?.stringValue ?? "" {
         case "text":
             return .text(block["text"]?.stringValue ?? "")
@@ -211,7 +212,7 @@ extension ClaudeAgentEvent {
         }
     }
 
-    private static func toolResult(_ block: ClaudeAgentJSON) -> ClaudeAgentToolResult? {
+    private static func toolResult(_ block: JSON) -> ClaudeAgentToolResult? {
         guard block["type"]?.stringValue == "tool_result",
               let id = block["tool_use_id"]?.stringValue else { return nil }
         let text: String
