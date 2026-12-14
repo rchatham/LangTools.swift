@@ -22,6 +22,10 @@ public struct AgentSpec: Codable, Equatable, Sendable {
     public var provider: LangToolsProviderID
     /// The provider's model ID, such as `"claude-sonnet-4-6"`.
     public var model: String
+    /// The backend that runs the spec, registered with `AgentRunner`. Nil runs LangTools' own
+    /// agent loop (`AgentBackendID.langTools`) with `provider` and `model`. Delegates always run
+    /// on their parent's backend.
+    public var backend: AgentBackendID?
     /// Overrides the provider's default base URL, for a proxy or a self-hosted server.
     public var baseURL: URL?
     /// The conversation so far; the last message is normally the task.
@@ -43,6 +47,7 @@ public struct AgentSpec: Codable, Equatable, Sendable {
         instructions: String,
         provider: LangToolsProviderID,
         model: String,
+        backend: AgentBackendID? = nil,
         baseURL: URL? = nil,
         messages: [Message],
         tools: [String] = [],
@@ -56,6 +61,7 @@ public struct AgentSpec: Codable, Equatable, Sendable {
         self.instructions = instructions
         self.provider = provider
         self.model = model
+        self.backend = backend
         self.baseURL = baseURL
         self.messages = messages
         self.tools = tools
@@ -73,6 +79,7 @@ public struct AgentSpec: Codable, Equatable, Sendable {
         instructions = try container.decode(String.self, forKey: .instructions)
         provider = try container.decode(LangToolsProviderID.self, forKey: .provider)
         model = try container.decode(String.self, forKey: .model)
+        backend = try container.decodeIfPresent(AgentBackendID.self, forKey: .backend)
         baseURL = try container.decodeIfPresent(URL.self, forKey: .baseURL)
         messages = try container.decodeIfPresent([Message].self, forKey: .messages) ?? []
         tools = try container.decodeIfPresent([String].self, forKey: .tools) ?? []
@@ -127,18 +134,21 @@ extension AgentSpec {
             throw AgentRuntimeError.invalidSpec("Spec '\(name)' timeoutSeconds must be greater than zero.")
         }
         var names: Set<String> = []
-        try validateAgentTree(names: &names)
+        try validateAgentTree(names: &names, backend: backend ?? .langTools)
     }
 
     // Delegates receive their task from the parent, so only the root needs a user message.
-    private func validateAgentTree(names: inout Set<String>) throws {
+    private func validateAgentTree(names: inout Set<String>, backend: AgentBackendID) throws {
         guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { throw AgentRuntimeError.invalidSpec("An agent's name is empty.") }
         guard names.insert(name).inserted else { throw AgentRuntimeError.invalidSpec("More than one agent is named '\(name)'.") }
         for delegate in delegates {
             guard delegate.provider == provider, delegate.model == model else {
                 throw AgentRuntimeError.invalidSpec("Delegate '\(delegate.name)' must use its parent's provider and model.")
             }
-            try delegate.validateAgentTree(names: &names)
+            guard delegate.backend == nil || delegate.backend == backend else {
+                throw AgentRuntimeError.invalidSpec("Delegate '\(delegate.name)' must run on its parent's backend.")
+            }
+            try delegate.validateAgentTree(names: &names, backend: backend)
         }
     }
 
@@ -151,6 +161,7 @@ extension AgentSpec {
 public enum AgentRuntimeError: Error, LocalizedError, Equatable {
     case invalidSpec(String)
     case unknownProvider(String, available: [String])
+    case unknownBackend(String, available: [String])
     case unknownModel(provider: String, model: String)
     case missingCredential(provider: String, environmentVariable: String?)
     case unknownTools([String], available: [String])
@@ -163,6 +174,8 @@ public enum AgentRuntimeError: Error, LocalizedError, Equatable {
             return message
         case .unknownProvider(let id, let available):
             return "Unknown provider '\(id)'. Available: \(available.joined(separator: ", "))."
+        case .unknownBackend(let id, let available):
+            return "Unknown backend '\(id)'. Available: \(available.joined(separator: ", "))."
         case .unknownModel(let provider, let model):
             return "Provider '\(provider)' does not recognize model '\(model)'."
         case .missingCredential(let provider, let variable):
