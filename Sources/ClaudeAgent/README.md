@@ -44,7 +44,7 @@ Apps built on this should describe it as "Claude Agent" or "Powered by Claude", 
 
 ```json
 { "name": "Coder", "instructions": "Keep changes small.", "provider": "anthropic", "model": "claude-sonnet-4-6",
-  "backend": "claude-agent", "tools": ["Read", "Edit", "Bash"],
+  "version": 2, "backend": "claude-agent", "tools": ["Read", "Edit", "Bash"],
   "messages": [{ "role": "user", "content": "Make the failing test pass." }] }
 ```
 
