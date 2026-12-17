@@ -87,6 +87,31 @@ final class AgentBackendTests: XCTestCase {
         XCTAssertEqual(try AgentSpec.decode(from: spec.encoded()), spec)
     }
 
+    func testSpecVersionFollowsTheBackend() throws {
+        XCTAssertEqual(AgentSpec.currentVersion, 2)
+        XCTAssertEqual(spec(backend: nil).version, 1)
+        XCTAssertEqual(spec(backend: .langTools).version, 1)
+        XCTAssertEqual(spec(backend: "echo").version, 2)
+        XCTAssertTrue(String(decoding: try spec(backend: nil).encoded(), as: UTF8.self).contains(#""version" : 1"#))
+
+        let json = #"""
+        {"name": "Coder", "instructions": "Fix it.", "provider": "anthropic", "model": "claude-sonnet-4-6",
+         "backend": "claude-agent", "messages": [{"role": "user", "content": "go"}]}
+        """#
+        XCTAssertEqual(try AgentSpec.decode(from: Data(json.utf8)).version, 2)
+    }
+
+    func testVersionOneSpecCannotNameABackend() {
+        var old = spec(backend: "echo")
+        old.version = 1
+        XCTAssertThrowsError(try old.validateStructure()) { error in
+            XCTAssertTrue(error.localizedDescription.contains("needs spec version 2"))
+        }
+        var langTools = spec(backend: .langTools)
+        langTools.version = 1
+        XCTAssertNoThrow(try langTools.validateStructure())
+    }
+
     func testDelegateMustRunOnParentsBackend() {
         var root = spec()
         root.delegates = [AgentSpec(name: "Helper", instructions: "x", provider: openAI, model: "gpt-4o", backend: "other", messages: [])]
