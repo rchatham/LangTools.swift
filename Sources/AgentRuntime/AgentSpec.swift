@@ -11,8 +11,18 @@ import Foundation
 import LangTools
 
 public struct AgentSpec: Codable, Equatable, Sendable {
-    /// The spec format version this runtime reads.
-    public static let currentVersion = 1
+    /// The newest spec format version this runtime reads.
+    ///
+    /// Version 2 added `backend`. A spec that names a backend other than LangTools' own loop
+    /// must be version 2, so a version-1 runtime rejects it instead of running it on its own loop.
+    public static let currentVersion = 2
+
+    /// The lowest version a spec on `backend` can have: 2 for a backend other than LangTools'
+    /// own loop, otherwise 1, so those specs still run on older runtimes.
+    public static func minimumVersion(for backend: AgentBackendID?) -> Int {
+        guard let backend, backend != .langTools else { return 1 }
+        return 2
+    }
 
     public var version: Int
     public var name: String
@@ -40,8 +50,9 @@ public struct AgentSpec: Codable, Equatable, Sendable {
     /// Wall-clock limit for the whole run, including tool calls and delegates.
     public var timeoutSeconds: Double?
 
+    /// - Parameter version: Nil uses `minimumVersion(for: backend)`.
     public init(
-        version: Int = AgentSpec.currentVersion,
+        version: Int? = nil,
         name: String,
         description: String = "",
         instructions: String,
@@ -55,7 +66,7 @@ public struct AgentSpec: Codable, Equatable, Sendable {
         responseSchema: JSONSchema? = nil,
         timeoutSeconds: Double? = nil
     ) {
-        self.version = version
+        self.version = version ?? AgentSpec.minimumVersion(for: backend)
         self.name = name
         self.description = description
         self.instructions = instructions
@@ -73,13 +84,13 @@ public struct AgentSpec: Codable, Equatable, Sendable {
     // Optional keys may be left out of hand-written specs.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? AgentSpec.currentVersion
         name = try container.decode(String.self, forKey: .name)
         description = try container.decodeIfPresent(String.self, forKey: .description) ?? ""
         instructions = try container.decode(String.self, forKey: .instructions)
         provider = try container.decode(LangToolsProviderID.self, forKey: .provider)
         model = try container.decode(String.self, forKey: .model)
         backend = try container.decodeIfPresent(AgentBackendID.self, forKey: .backend)
+        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? AgentSpec.minimumVersion(for: backend)
         baseURL = try container.decodeIfPresent(URL.self, forKey: .baseURL)
         messages = try container.decodeIfPresent([Message].self, forKey: .messages) ?? []
         tools = try container.decodeIfPresent([String].self, forKey: .tools) ?? []
@@ -125,6 +136,10 @@ extension AgentSpec {
         guard version >= 1 else { throw AgentRuntimeError.invalidSpec("Spec version \(version) is invalid; versions start at 1.") }
         guard version <= AgentSpec.currentVersion else {
             throw AgentRuntimeError.invalidSpec("Spec version \(version) is newer than this runtime supports (\(AgentSpec.currentVersion)).")
+        }
+        let minimumVersion = AgentSpec.minimumVersion(for: backend)
+        guard version >= minimumVersion else {
+            throw AgentRuntimeError.invalidSpec("Spec '\(name)' runs on backend '\(backend?.rawValue ?? "")', which needs spec version \(minimumVersion); set \"version\" to \(minimumVersion).")
         }
         guard !model.trimmingCharacters(in: .whitespaces).isEmpty else { throw AgentRuntimeError.invalidSpec("Spec '\(name)' has no model.") }
         guard messages.contains(where: { $0.role == .user }) else {

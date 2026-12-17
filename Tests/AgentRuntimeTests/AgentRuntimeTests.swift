@@ -81,7 +81,7 @@ final class AgentRuntimeTests: XCTestCase {
          "messages": [{"role": "user", "content": "Hi"}]}
         """
         let spec = try AgentSpec.decode(from: Data(json.utf8))
-        XCTAssertEqual(spec.version, AgentSpec.currentVersion)
+        XCTAssertEqual(spec.version, 1)
         XCTAssertEqual(spec.provider.rawValue, "anthropic")
         XCTAssertEqual(spec.tools, [])
         XCTAssertEqual(spec.delegates, [])

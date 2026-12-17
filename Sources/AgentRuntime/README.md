@@ -39,7 +39,7 @@ It has four parts:
 | `responseSchema` | no | A JSON Schema the final answer must match, where the provider supports structured output. |
 | `baseURL` | no | Overrides the provider's API URL, for a proxy or self-hosted server. |
 | `timeoutSeconds` | no | Wall-clock limit for the whole run. |
-| `version` | no | Spec format version; defaults to the current version (1). |
+| `version` | no | Spec format version. Defaults to 1, or 2 when `backend` names a backend other than `langtools`. Version 2 added `backend`, so a spec on another backend must be version 2 and older runtimes reject it. |
 
 **A spec never contains an API key.** Keys come from the environment of the process that runs it, using each provider's variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and so on). A spec can be stored, logged or sent anywhere without exposing credentials.
 
@@ -237,7 +237,7 @@ let command = AgentRuntimeCommand(providers: .builtIn, backends: backends)
 
 ```json
 { "name": "Coder", "instructions": "Fix the failing test.", "provider": "anthropic", "model": "claude-sonnet-4-6",
-  "backend": "my-agent", "messages": [{ "role": "user", "content": "Make the tests pass." }] }
+  "version": 2, "backend": "my-agent", "messages": [{ "role": "user", "content": "Make the tests pass." }] }
 ```
 
 The runner does the same work for every backend: it checks the spec's structure, applies `timeoutSeconds`, records the events and builds the `AgentRunResult`, so results and webhook deliveries look the same whichever backend ran. Each backend gets an `AgentBackendContext` with the runner's providers, tools and credentials, so API keys come from the same place whichever backend runs. An unknown backend makes the spec invalid; `langtools-agent backends` lists the registered ones. Delegates run on their parent's backend. A backend registered with the ID `langtools` replaces LangTools' own loop.
