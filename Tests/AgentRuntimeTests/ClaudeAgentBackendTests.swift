@@ -136,6 +136,8 @@ final class ClaudeAgentBackendTests: XCTestCase {
         }
         let bedrock = try self.backend(lines: [Line.successLine], environment: ["CLAUDE_CODE_USE_BEDROCK": "1"])
         XCTAssertNoThrow(try runner(bedrock).validate(spec()))
+        let foundry = try self.backend(lines: [Line.successLine], environment: ["CLAUDE_CODE_USE_FOUNDRY": "1"])
+        XCTAssertNoThrow(try runner(foundry).validate(spec()))
 
         let noCLI = ClaudeAgentBackend(environment: ["PATH": directory.appendingPathComponent("missing").path, "ANTHROPIC_API_KEY": "sk-test"])
         XCTAssertThrowsError(try runner(noCLI).validate(spec())) { error in

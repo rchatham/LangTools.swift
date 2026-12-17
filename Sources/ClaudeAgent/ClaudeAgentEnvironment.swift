@@ -24,17 +24,40 @@ public enum ClaudeAgentEnvironment {
         "USER",
     ]
 
-    /// Variables that configure where the CLI sends API requests. Copied only when set.
-    public static let providerKeys: Set<String> = [
-        "ANTHROPIC_API_KEY",
-        "ANTHROPIC_BASE_URL",
+    /// Flags that send the CLI's requests to a cloud provider instead of the Anthropic API.
+    public static let cloudProviderFlags: Set<String> = [
         "CLAUDE_CODE_USE_BEDROCK",
         "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+    ]
+
+    /// Variables that configure where the CLI sends API requests and how it signs in to a
+    /// cloud provider. Copied only when set.
+    public static let providerKeys: Set<String> = cloudProviderFlags.union([
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_BASE_URL",
+        // Amazon Bedrock
         "AWS_REGION",
         "AWS_PROFILE",
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "AWS_BEARER_TOKEN_BEDROCK",
+        // Google Cloud Vertex AI
         "ANTHROPIC_VERTEX_PROJECT_ID",
         "CLOUD_ML_REGION",
-    ]
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        // Microsoft Foundry
+        "ANTHROPIC_FOUNDRY_RESOURCE",
+        "ANTHROPIC_FOUNDRY_BASE_URL",
+        "ANTHROPIC_FOUNDRY_API_KEY",
+    ])
+
+    /// Whether `environment` sends requests to Bedrock, Vertex AI or Foundry, which use their
+    /// own credentials rather than `ANTHROPIC_API_KEY`.
+    public static func usesCloudProvider(_ environment: [String: String]) -> Bool {
+        cloudProviderFlags.contains { !(environment[$0] ?? "").isEmpty }
+    }
 
     /// Builds the child's environment from `parent`.
     ///

@@ -44,7 +44,7 @@ extension AgentBackendRegistry {
 /// - `delegates` are not supported; Claude Agent has its own subagents.
 ///
 /// The CLI authenticates with the runner's Anthropic key from `AgentCredentials`. Without
-/// one it uses `ANTHROPIC_API_KEY`, or Bedrock or Vertex settings, from `environment`. Only
+/// one it uses `ANTHROPIC_API_KEY`, or Bedrock, Vertex AI or Foundry settings, from `environment`. Only
 /// the variables in `ClaudeAgentEnvironment` reach the child.
 public struct ClaudeAgentBackend: AgentBackend {
     public var id: AgentBackendID { .claudeAgent }
@@ -79,8 +79,7 @@ public struct ClaudeAgentBackend: AgentBackend {
             throw AgentRuntimeError.invalidSpec("Spec '\(spec.name)' runs on claude-agent, which doesn't run delegates.")
         }
         let client = try client(for: spec, context: context)
-        let usesCloudProvider = ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"].contains { !(client.environment[$0] ?? "").isEmpty }
-        guard usesCloudProvider || !(client.environment["ANTHROPIC_API_KEY"] ?? "").isEmpty else {
+        guard ClaudeAgentEnvironment.usesCloudProvider(client.environment) || !(client.environment["ANTHROPIC_API_KEY"] ?? "").isEmpty else {
             throw AgentRuntimeError.missingCredential(provider: "anthropic", environmentVariable: "ANTHROPIC_API_KEY")
         }
         _ = try runOptions(for: spec)

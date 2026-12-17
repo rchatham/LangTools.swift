@@ -54,7 +54,7 @@ let runner = AgentRunner(providers: .builtIn, backends: AgentBackendRegistry([ba
 let result = await runner.run(spec)   // same AgentRunResult and events as any other spec
 ```
 
-The spec's `instructions` and system messages are appended to Claude Agent's system prompt, `tools` are Claude Agent tool names passed as `--allowedTools`, `responseSchema` becomes `--json-schema`, and `baseURL` becomes `ANTHROPIC_BASE_URL`. Tool calls and results arrive as `toolCalled`, `toolCompleted` and `error` events. Delegates aren't supported, and `provider` must be `anthropic`. The CLI gets the runner's Anthropic key from its `AgentCredentials`; without one it uses `ANTHROPIC_API_KEY` or the Bedrock or Vertex settings in the backend's environment. A failed run throws `ClaudeAgentError.runFailed` with the CLI's error messages.
+The spec's `instructions` and system messages are appended to Claude Agent's system prompt, `tools` are Claude Agent tool names passed as `--allowedTools`, `responseSchema` becomes `--json-schema`, and `baseURL` becomes `ANTHROPIC_BASE_URL`. Tool calls and results arrive as `toolCalled`, `toolCompleted` and `error` events. Delegates aren't supported, and `provider` must be `anthropic`. The CLI gets the runner's Anthropic key from its `AgentCredentials`; without one it uses `ANTHROPIC_API_KEY` or the Bedrock, Vertex AI or Foundry settings in the backend's environment. A failed run throws `ClaudeAgentError.runFailed` with the CLI's error messages.
 
 ## What it doesn't do yet
 

@@ -77,4 +77,18 @@ final class ClaudeAgentEnvironmentTests: XCTestCase {
         let child = ClaudeAgentEnvironment.make(parent: ["ANTHROPIC_API_KEY": "from-parent"], apiKey: "from-app")
         XCTAssertEqual(child["ANTHROPIC_API_KEY"], "from-app")
     }
+
+    func testCopiesCloudProviderSettings() {
+        let parent = [
+            "CLAUDE_CODE_USE_FOUNDRY": "1",
+            "ANTHROPIC_FOUNDRY_RESOURCE": "my-resource",
+            "ANTHROPIC_FOUNDRY_API_KEY": "foundry-key",
+            "AWS_ACCESS_KEY_ID": "aws-id",
+            "GOOGLE_APPLICATION_CREDENTIALS": "/tmp/sa.json",
+        ]
+        let child = ClaudeAgentEnvironment.make(parent: parent)
+        XCTAssertEqual(child, parent)
+        XCTAssertTrue(ClaudeAgentEnvironment.usesCloudProvider(child))
+        XCTAssertFalse(ClaudeAgentEnvironment.usesCloudProvider(["ANTHROPIC_API_KEY": "sk-test", "CLAUDE_CODE_USE_VERTEX": ""]))
+    }
 }
