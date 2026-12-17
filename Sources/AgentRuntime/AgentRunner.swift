@@ -2,7 +2,7 @@
 //  AgentRunner.swift
 //  AgentRuntime
 //
-//  Turns an `AgentSpec` into a provider client, model and `Agent`, runs it, and
+//  Checks an `AgentSpec`, runs it on the backend it names within its time limit, and
 //  reports the outcome as an `AgentRunResult`.
 //
 
@@ -18,6 +18,9 @@ public struct AgentRunner {
     public var tools: AgentToolRegistry
     public var credentials: AgentCredentials
     public var session: URLSession
+    /// Backends a spec can name in `AgentSpec.backend`. A spec with no backend runs on
+    /// `AgentBackendID.langTools`.
+    public var backends: AgentBackendRegistry
     /// Receives each event as it happens, such as to stream progress to a log.
     public var onEvent: (AgentRunResult.Event) -> Void
 
@@ -26,17 +29,19 @@ public struct AgentRunner {
         tools: AgentToolRegistry = .builtIn,
         credentials: AgentCredentials = .environment(),
         session: URLSession = URLSession(configuration: .default),
+        backends: AgentBackendRegistry = AgentBackendRegistry(),
         onEvent: @escaping (AgentRunResult.Event) -> Void = { _ in }
     ) {
         self.providers = providers
         self.tools = tools
         self.credentials = credentials
         self.session = session
+        self.backends = backends
         self.onEvent = onEvent
     }
 
-    /// Checks everything a run needs without calling the provider: structure, provider,
-    /// model, tools and credentials.
+    /// Checks everything a run needs without starting it: the spec's structure, then whatever
+    /// its backend checks (for LangTools' own loop: provider, model, tools and credentials).
     public func validate(_ spec: AgentSpec) throws {
         _ = try prepare(spec)
     }
@@ -50,23 +55,15 @@ public struct AgentRunner {
             AgentRunResult(agent: spec.name, provider: spec.provider.rawValue, model: spec.model, status: status, output: output, error: error, events: recorder.events, startedAt: startedAt, finishedAt: Date())
         }
 
-        let prepared: Prepared
-        do { prepared = try prepare(spec) }
+        let backend: any AgentBackend
+        do { backend = try prepare(spec) }
         catch { return result(.invalid, error: error.localizedDescription) }
 
-        let context = AgentContext(
-            langTool: prepared.client,
-            model: prepared.model,
-            messages: spec.messages.map(\.langToolsMessage),
-            eventHandler: { recorder.record($0) },
-            parent: nil,
-            tools: nil,
-            // Each SpecAgent carries its own schema; one set here would leak into delegates.
-            responseSchema: nil
-        )
-
+        let context = self.context
         do {
-            let output = try await withTimeout(spec.timeoutSeconds) { try await prepared.agent.execute(context: context) }
+            let output = try await withTimeout(spec.timeoutSeconds) {
+                try await backend.run(spec, context: context, eventHandler: { recorder.record($0) })
+            }
             return result(.completed, output: output)
         } catch let error as AgentRuntimeError {
             if case .timedOut = error { return result(.timedOut, error: error.localizedDescription) }
@@ -76,45 +73,16 @@ public struct AgentRunner {
         }
     }
 
-    private struct Prepared {
-        var client: any LangTools
-        var model: any RawRepresentable
-        var agent: SpecAgent
+    /// What each backend receives: this runner's providers, tools, credentials and session.
+    public var context: AgentBackendContext {
+        AgentBackendContext(providers: providers, tools: tools, credentials: credentials, session: session)
     }
 
-    private func prepare(_ spec: AgentSpec) throws -> Prepared {
+    private func prepare(_ spec: AgentSpec) throws -> any AgentBackend {
         try spec.validateStructure()
-        let registration = try providers.resolve(spec.provider)
-        guard let model = registration.makeModel(spec.model) else {
-            throw AgentRuntimeError.unknownModel(provider: registration.id.rawValue, model: spec.model)
-        }
-        let agent = try SpecAgent(spec: spec, tools: tools)
-        let apiKey = credentials.apiKey(for: registration)
-        if registration.requiresAPIKey && apiKey == nil {
-            throw AgentRuntimeError.missingCredential(provider: registration.id.rawValue, environmentVariable: registration.apiKeyEnvironmentVariable)
-        }
-        let client = try registration.makeClient(ProviderConfiguration(apiKey: apiKey, baseURL: spec.baseURL, session: session))
-        return Prepared(client: client, model: model, agent: agent)
-    }
-}
-
-/// An `Agent` built from a spec, with its tools and delegates resolved.
-struct SpecAgent: Agent {
-    let name: String
-    let description: String
-    let instructions: String
-    let tools: [any LangToolsTool]?
-    let delegateAgents: [any Agent]
-    let responseSchema: JSONSchema?
-
-    init(spec: AgentSpec, tools registry: AgentToolRegistry) throws {
-        name = spec.name
-        description = spec.description
-        instructions = spec.instructions
-        let resolved = try registry.resolve(spec.tools)
-        tools = resolved.isEmpty ? nil : resolved
-        delegateAgents = try spec.delegates.map { try SpecAgent(spec: $0, tools: registry) }
-        responseSchema = spec.responseSchema
+        let backend = try backends.resolve(spec.backend ?? .langTools)
+        try backend.validate(spec, context: context)
+        return backend
     }
 }
 
@@ -189,16 +157,5 @@ private final class EventRecorder: @unchecked Sendable {  // State is behind `lo
         recorded.append(event)
         lock.unlock()
         onEvent(event)
-    }
-}
-
-extension AgentSpec.Message {
-    var langToolsMessage: any LangToolsMessage {
-        let role: LangToolsRoleImpl = switch self.role {
-        case .system: .system
-        case .user: .user
-        case .assistant: .assistant
-        }
-        return LangToolsMessageImpl<LangToolsTextContent>(role: role, string: content)
     }
 }
