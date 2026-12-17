@@ -155,11 +155,11 @@ final class ClaudeAgentBackendTests: XCTestCase {
         XCTAssertTrue(try read("env.txt").contains("ANTHROPIC_API_KEY=sk-runner"))
     }
 
-    func testRunWithoutAResultThrowsNoResult() async throws {
+    func testRunWithoutAResultFails() async throws {
         let backend = try backend(lines: [Line.initLine])
         let result = await runner(backend).run(spec())
         XCTAssertEqual(result.status, .failed)
-        XCTAssertEqual(result.error, ClaudeAgentError.noResult.errorDescription)
+        XCTAssertEqual(result.error, ClaudeAgentError.processFailed(status: 0, stderr: "").errorDescription)
     }
 
     func testBuiltInBackendsIncludeClaudeAgent() {
