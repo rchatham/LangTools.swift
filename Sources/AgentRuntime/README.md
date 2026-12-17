@@ -221,17 +221,18 @@ Some agents run their own loop and tools, such as an agent CLI that edits files 
 struct MyAgentBackend: AgentBackend {
     var id: AgentBackendID { "my-agent" }
 
-    func validate(_ spec: AgentSpec) throws {
+    func validate(_ spec: AgentSpec, context: AgentBackendContext) throws {
         // Check what a run needs without starting one: an executable, a key, supported options.
     }
 
-    func run(_ spec: AgentSpec, eventHandler: @escaping (AgentEvent) -> Void) async throws -> String {
+    func run(_ spec: AgentSpec, context: AgentBackendContext, eventHandler: @escaping (AgentEvent) -> Void) async throws -> String {
         // Run the agent, report what it does as AgentEvents, and return its final answer.
     }
 }
 
-let runner = AgentRunner(providers: .builtIn, backends: [MyAgentBackend()])
-let command = AgentRuntimeCommand(providers: .builtIn, backends: [MyAgentBackend()])
+let backends = AgentBackendRegistry([MyAgentBackend()])
+let runner = AgentRunner(providers: .builtIn, backends: backends)
+let command = AgentRuntimeCommand(providers: .builtIn, backends: backends)
 ```
 
 ```json
@@ -239,7 +240,7 @@ let command = AgentRuntimeCommand(providers: .builtIn, backends: [MyAgentBackend
   "backend": "my-agent", "messages": [{ "role": "user", "content": "Make the tests pass." }] }
 ```
 
-The runner does the same work for every backend: it checks the spec's structure, applies `timeoutSeconds`, records the events and builds the `AgentRunResult`, so results and webhook deliveries look the same whichever backend ran. An unknown backend makes the spec invalid. Delegates run on their parent's backend. A backend registered with the ID `langtools` replaces LangTools' own loop.
+The runner does the same work for every backend: it checks the spec's structure, applies `timeoutSeconds`, records the events and builds the `AgentRunResult`, so results and webhook deliveries look the same whichever backend ran. Each backend gets an `AgentBackendContext` with the runner's providers, tools and credentials, so API keys come from the same place whichever backend runs. An unknown backend makes the spec invalid; `langtools-agent backends` lists the registered ones. Delegates run on their parent's backend. A backend registered with the ID `langtools` replaces LangTools' own loop.
 
 ## Built-in providers
 

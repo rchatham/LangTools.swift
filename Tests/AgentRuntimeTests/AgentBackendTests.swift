@@ -21,12 +21,12 @@ private struct EchoBackend: AgentBackend {
     var delay: Double = 0
     let calls = CallLog()
 
-    func validate(_ spec: AgentSpec) throws {
+    func validate(_ spec: AgentSpec, context: AgentBackendContext) throws {
         calls.append("validate:\(spec.name)")
         if let validationError { throw validationError }
     }
 
-    func run(_ spec: AgentSpec, eventHandler: @escaping (AgentEvent) -> Void) async throws -> String {
+    func run(_ spec: AgentSpec, context: AgentBackendContext, eventHandler: @escaping (AgentEvent) -> Void) async throws -> String {
         calls.append("run:\(spec.name)")
         let task = spec.messages.last?.content ?? ""
         eventHandler(.started(agent: spec.name, parent: nil, task: task))
@@ -37,6 +37,18 @@ private struct EchoBackend: AgentBackend {
         let answer = "echo: \(task)"
         eventHandler(.completed(agent: spec.name, result: answer))
         return answer
+    }
+}
+
+/// Answers with the API key the runner's credentials hold for the spec's provider.
+private struct KeyCheckingBackend: AgentBackend {
+    var id: AgentBackendID { "key-check" }
+
+    func validate(_ spec: AgentSpec, context: AgentBackendContext) throws {}
+
+    func run(_ spec: AgentSpec, context: AgentBackendContext, eventHandler: @escaping (AgentEvent) -> Void) async throws -> String {
+        guard let registration = context.providers.registration(for: spec.provider) else { return "" }
+        return context.credentials.apiKey(for: registration) ?? ""
     }
 }
 
@@ -54,7 +66,7 @@ final class AgentBackendTests: XCTestCase {
 
     // No credentials, so any run that reaches the LangTools loop's provider check fails.
     private func runner(_ backends: [any AgentBackend], onEvent: @escaping (AgentRunResult.Event) -> Void = { _ in }) -> AgentRunner {
-        AgentRunner(providers: .builtIn, credentials: .keys([:]), backends: backends, onEvent: onEvent)
+        AgentRunner(providers: .builtIn, credentials: .keys([:]), backends: AgentBackendRegistry(backends), onEvent: onEvent)
     }
 
     // MARK: - Spec
@@ -94,10 +106,23 @@ final class AgentBackendTests: XCTestCase {
 
     // MARK: - Choosing a backend
 
+    func testRegistryAlwaysHasLangToolsLoop() {
+        let registry = AgentBackendRegistry([EchoBackend()])
+        XCTAssertEqual(registry.ids, ["echo", .langTools])
+        XCTAssertTrue(registry.backend(for: .langTools) is LangToolsAgentBackend)
+        XCTAssertNil(registry.backend(for: "nope"))
+        XCTAssertEqual(AgentBackendRegistry().ids, [.langTools])
+    }
+
+    func testRegisterReplacesSameID() {
+        var registry = AgentBackendRegistry([EchoBackend()])
+        registry.register(EchoBackend(validationError: BackendFailure(message: "second")))
+        XCTAssertEqual(registry.all.count, 2)
+        XCTAssertNotNil((registry.backend(for: "echo") as? EchoBackend)?.validationError)
+    }
+
     func testSpecWithoutBackendRunsOnLangToolsLoop() {
         let runner = runner([EchoBackend()])
-        XCTAssertEqual(runner.backend(for: nil)?.id, .langTools)
-        XCTAssertTrue(runner.backend(for: nil) is LangToolsAgentBackend)
         // The LangTools loop checks the provider's key; there is none here.
         XCTAssertThrowsError(try runner.validate(spec(backend: nil))) { error in
             XCTAssertEqual(error as? AgentRuntimeError, .missingCredential(provider: "openai", environmentVariable: "OPENAI_API_KEY"))
@@ -163,12 +188,27 @@ final class AgentBackendTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 5)
     }
 
+    func testBackendReceivesRunnersCredentials() async throws {
+        let backend = KeyCheckingBackend()
+        let runner = AgentRunner(providers: .builtIn, credentials: .keys([openAI: "sk-runner"]), backends: AgentBackendRegistry([backend]))
+        let result = await runner.run(spec(backend: "key-check"))
+        XCTAssertEqual(result.output, "sk-runner", result.error ?? "")
+    }
+
+    func testCommandListsBackends() async {
+        let output = CallLog()
+        let command = AgentRuntimeCommand(providers: .builtIn, backends: AgentBackendRegistry([EchoBackend()]), environment: [:], standardOutput: { output.append($0) }, standardError: { _ in })
+        let status = await command.run(["backends"])
+        XCTAssertEqual(status, AgentRuntimeCommand.ExitCode.success.rawValue)
+        XCTAssertEqual(output.values, ["echo", "langtools"])
+    }
+
     func testCommandPassesBackendsToRunner() async throws {
         let output = CallLog()
         let specJSON = try spec().encoded()
         let command = AgentRuntimeCommand(
             providers: .builtIn,
-            backends: [EchoBackend()],
+            backends: AgentBackendRegistry([EchoBackend()]),
             environment: [:],
             readFile: { _ in specJSON },
             standardOutput: { output.append($0) },
