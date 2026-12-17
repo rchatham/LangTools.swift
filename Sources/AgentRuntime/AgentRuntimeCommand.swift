@@ -34,8 +34,8 @@ public struct AgentRuntimeCommand {
 
     public var providers: AgentProviderRegistry
     public var tools: AgentToolRegistry
-    /// Backends a spec can name besides LangTools' own loop.
-    public var backends: [any AgentBackend]
+    /// Backends a spec can name; LangTools' own loop is always one of them.
+    public var backends: AgentBackendRegistry
     public var environment: [String: String]
     public var session: URLSession
     public var readFile: (String) throws -> Data
@@ -50,7 +50,7 @@ public struct AgentRuntimeCommand {
     public init(
         providers: AgentProviderRegistry,
         tools: AgentToolRegistry = .builtIn,
-        backends: [any AgentBackend] = [],
+        backends: AgentBackendRegistry = AgentBackendRegistry(),
         environment: [String: String] = ProcessInfo.processInfo.environment,
         session: URLSession = URLSession(configuration: .default),
         readFile: @escaping (String) throws -> Data = { try Data(contentsOf: URL(fileURLWithPath: $0)) },
@@ -96,6 +96,7 @@ public struct AgentRuntimeCommand {
               --spool <dir>        The spool (or set LANGTOOLS_SPOOL_DIR).
           providers                List registered providers and their API key variables.
           tools                    List registered tools.
+          backends                 List backends a spec can name in its backend key.
 
         API keys are read from each provider's environment variable, never from the spec.
         Webhook deliveries are signed with LANGTOOLS_WEBHOOK_SECRET when it is set.
@@ -142,6 +143,9 @@ public struct AgentRuntimeCommand {
             return .success
         case "tools":
             for tool in tools.all { standardOutput("\(tool.name)\t\(tool.description ?? "")") }
+            return .success
+        case "backends":
+            for id in backends.ids { standardOutput(id.rawValue) }
             return .success
         case "help", "--help", "-h":
             standardOutput(Self.usage)
