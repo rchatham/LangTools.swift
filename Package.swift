@@ -87,7 +87,7 @@ let package = Package(
         .testTarget(name: "AppleIntelligenceTests", dependencies: ["AppleLangTools", "LangTools"]),
         .testTarget(name: "WhisperKitLangToolsTests", dependencies: ["WhisperKitLangTools"]),
         .testTarget(name: "AgentDeployTests", dependencies: ["AgentDeploy", "AgentRuntime", "HelperLink", "LangTools", "OpenAI", .product(name: "JSON", package: "JSON.swift")]),
-        .testTarget(name: "ClaudeAgentTests", dependencies: ["ClaudeAgent", .product(name: "JSON", package: "JSON.swift")]),
+        .testTarget(name: "ClaudeAgentTests", dependencies: ["ClaudeAgent", "TestUtils", .product(name: "JSON", package: "JSON.swift")]),
         .testTarget(name: "AgentRuntimeTests", dependencies: ["AgentRuntime", "AgentRuntimeProviders", "ClaudeAgent", "Agents", "LangTools", "OpenAI", "Anthropic", "TestUtils"]),
     ] + (extendedTestsEnabled ? [
         .testTarget(name: "AgentsTests", dependencies: ["Agents", "LangTools", "OpenAI", "TestUtils"]),

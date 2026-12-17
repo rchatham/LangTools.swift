@@ -11,23 +11,17 @@ import XCTest
 import Agents
 import ClaudeAgent
 import LangTools
+import TestUtils
 
 #if os(macOS) || os(Linux)
 final class ClaudeAgentBackendTests: XCTestCase {
     private var directory: URL!
     private let anthropic = LangToolsProviderID(rawValue: "anthropic")
 
-    private static let initLine = #"{"type":"system","subtype":"init","session_id":"6b2d0c1e-0000-4000-8000-000000000001","cwd":"/tmp/work","tools":["Read","Bash"],"mcp_servers":[],"model":"claude-sonnet-4-6","permissionMode":"default","apiKeySource":"ANTHROPIC_API_KEY","claude_code_version":"2.1.0"}"#
-    private static let toolUseLine = #"{"type":"assistant","session_id":"6b2d0c1e-0000-4000-8000-000000000001","parent_tool_use_id":null,"message":{"role":"assistant","model":"claude-sonnet-4-6","content":[{"type":"text","text":"Let me look."},{"type":"tool_use","id":"toolu_1","name":"Read","input":{"file_path":"README.md"}}],"stop_reason":"tool_use"}}"#
-    private static let toolResultLine = #"{"type":"user","session_id":"6b2d0c1e-0000-4000-8000-000000000001","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"Hello","is_error":false}]}}"#
-    private static let failedToolLine = #"{"type":"user","session_id":"6b2d0c1e-0000-4000-8000-000000000001","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"File not found","is_error":true}]}}"#
-    private static let successLine = #"{"type":"result","subtype":"success","session_id":"6b2d0c1e-0000-4000-8000-000000000001","is_error":false,"num_turns":2,"result":"The README says hello.","structured_output":{"answer":"hello"}}"#
-    private static let maxTurnsLine = #"{"type":"result","subtype":"error_max_turns","session_id":"6b2d0c1e-0000-4000-8000-000000000001","is_error":true,"num_turns":1,"errors":["Reached maximum number of turns (1)"]}"#
+    private typealias Line = ClaudeAgentFixtures
 
     override func setUpWithError() throws {
-        directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("claude-agent-backend-tests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        directory = try FakeClaudeCLI.makeDirectory()
     }
 
     override func tearDownWithError() throws {
@@ -37,18 +31,7 @@ final class ClaudeAgentBackendTests: XCTestCase {
     /// Installs a `claude` script that records its input and prints `lines`, and returns a
     /// backend whose PATH finds it.
     private func backend(lines: [String], environment extra: [String: String] = ["ANTHROPIC_API_KEY": "sk-test"], options: ClaudeAgentOptions = ClaudeAgentOptions()) throws -> ClaudeAgentBackend {
-        try (lines.joined(separator: "\n") + "\n").write(to: directory.appendingPathComponent("fixture.ndjson"), atomically: true, encoding: .utf8)
-        let script = directory.appendingPathComponent("claude")
-        try """
-        #!/bin/sh
-        DIR="$(dirname "$0")"
-        cat > "$DIR/stdin.txt"
-        printf '%s\\n' "$@" > "$DIR/args.txt"
-        env > "$DIR/env.txt"
-        cat "$DIR/fixture.ndjson"
-
-        """.write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: NSNumber(value: Int16(0o755))], ofItemAtPath: script.path)
+        try FakeClaudeCLI.install(in: directory, fixture: lines.joined(separator: "\n") + "\n")
         var environment = ["PATH": directory.path + ":/usr/bin:/bin"]
         environment.merge(extra) { $1 }
         return ClaudeAgentBackend(environment: environment, workingDirectory: directory, options: options)
@@ -59,17 +42,17 @@ final class ClaudeAgentBackendTests: XCTestCase {
     }
 
     private func spec(tools: [String] = ["Read"], messages: [AgentSpec.Message] = [.user("Summarize the README.")], responseSchema: JSONSchema? = nil) -> AgentSpec {
-        AgentSpec(name: "Reader", instructions: "Answer in one sentence.", provider: anthropic, model: "claude-sonnet-4-6", backend: ClaudeAgentBackend.id, messages: messages, tools: tools, responseSchema: responseSchema)
+        AgentSpec(name: "Reader", instructions: "Answer in one sentence.", provider: anthropic, model: "claude-sonnet-4-6", backend: .claudeAgent, messages: messages, tools: tools, responseSchema: responseSchema)
     }
 
-    private func runner(_ backend: ClaudeAgentBackend) -> AgentRunner {
-        AgentRunner(providers: .builtIn, credentials: .keys([:]), backends: [backend])
+    private func runner(_ backend: ClaudeAgentBackend, credentials: AgentCredentials = .keys([:])) -> AgentRunner {
+        AgentRunner(providers: .builtIn, credentials: credentials, backends: AgentBackendRegistry([backend]))
     }
 
     // MARK: - Running through AgentRunner
 
     func testRunsASpecAndReportsAgentEvents() async throws {
-        let backend = try backend(lines: [Self.initLine, Self.toolUseLine, Self.toolResultLine, Self.successLine])
+        let backend = try backend(lines: [Line.initLine, Line.assistantToolUseLine, Line.toolResultLine, Line.successLine])
         let result = await runner(backend).run(spec())
 
         XCTAssertEqual(result.status, .completed, result.error ?? "")
@@ -77,7 +60,7 @@ final class ClaudeAgentBackendTests: XCTestCase {
         XCTAssertEqual(result.events.map(\.kind), [.started, .toolCalled, .toolCompleted, .completed])
         XCTAssertEqual(result.events[0].detail, "Summarize the README.")
         XCTAssertEqual(result.events[1].tool, "Read")
-        XCTAssertEqual(result.events[1].detail, #"{"file_path":"README.md"}"#)
+        XCTAssertEqual(result.events[1].detail, #"{"file_path":"/tmp/work/README.md"}"#)
         XCTAssertEqual(result.events[2].detail, "Hello")
 
         XCTAssertEqual(try read("stdin.txt"), "Summarize the README.")
@@ -92,16 +75,17 @@ final class ClaudeAgentBackendTests: XCTestCase {
 
     func testStructuredOutputIsTheAnswerWhenTheSpecHasASchema() async throws {
         let schema = JSONSchema.object(properties: ["answer": .string()], required: ["answer"])
-        let backend = try backend(lines: [Self.initLine, Self.successLine])
+        let backend = try backend(lines: [Line.initLine, Line.successLine])
         let result = await runner(backend).run(spec(responseSchema: schema))
 
         XCTAssertEqual(result.output, #"{"answer":"hello"}"#)
         let args = try read("args.txt").split(separator: "\n").map(String.init)
-        XCTAssertNotNil(args.firstIndex(of: "--json-schema"))
+        let schemaArgument = try XCTUnwrap(args.firstIndex(of: "--json-schema").map { args[$0 + 1] })
+        XCTAssertEqual(try JSON(data: Data(schemaArgument.utf8)), try JSON(data: JSONEncoder().encode(schema)))
     }
 
     func testFailedToolIsAnErrorEvent() async throws {
-        let backend = try backend(lines: [Self.initLine, Self.toolUseLine, Self.failedToolLine, Self.successLine])
+        let backend = try backend(lines: [Line.initLine, Line.assistantToolUseLine, Line.failedToolResultLine, Line.successLine])
         let result = await runner(backend).run(spec())
         XCTAssertEqual(result.status, .completed)
         XCTAssertEqual(result.events.map(\.kind), [.started, .toolCalled, .error, .completed])
@@ -109,10 +93,11 @@ final class ClaudeAgentBackendTests: XCTestCase {
     }
 
     func testErrorResultFailsTheRun() async throws {
-        let backend = try backend(lines: [Self.initLine, Self.maxTurnsLine])
+        let backend = try backend(lines: [Line.initLine, Line.maxTurnsLine])
         let result = await runner(backend).run(spec())
         XCTAssertEqual(result.status, .failed)
         XCTAssertEqual(result.error, "Reached maximum number of turns (1)")
+        XCTAssertEqual(result.events.last?.detail, "Reached maximum number of turns (1)")
         XCTAssertEqual(result.events.last?.kind, .completed)
         XCTAssertEqual(result.events.last?.isError, true)
     }
@@ -134,7 +119,7 @@ final class ClaudeAgentBackendTests: XCTestCase {
     // MARK: - Validation
 
     func testValidationNeedsAnthropicNoDelegatesTheCLIAndAKey() throws {
-        let backend = try backend(lines: [Self.successLine])
+        let backend = try backend(lines: [Line.successLine])
         XCTAssertNoThrow(try runner(backend).validate(spec()))
 
         var openAI = spec()
@@ -145,11 +130,11 @@ final class ClaudeAgentBackendTests: XCTestCase {
         withDelegate.delegates = [AgentSpec(name: "Helper", instructions: "x", provider: anthropic, model: "claude-sonnet-4-6", messages: [])]
         XCTAssertThrowsError(try runner(backend).validate(withDelegate))
 
-        let noKey = try self.backend(lines: [Self.successLine], environment: [:])
+        let noKey = try self.backend(lines: [Line.successLine], environment: [:])
         XCTAssertThrowsError(try runner(noKey).validate(spec())) { error in
             XCTAssertEqual(error as? AgentRuntimeError, .missingCredential(provider: "anthropic", environmentVariable: "ANTHROPIC_API_KEY"))
         }
-        let bedrock = try self.backend(lines: [Self.successLine], environment: ["CLAUDE_CODE_USE_BEDROCK": "1"])
+        let bedrock = try self.backend(lines: [Line.successLine], environment: ["CLAUDE_CODE_USE_BEDROCK": "1"])
         XCTAssertNoThrow(try runner(bedrock).validate(spec()))
 
         let noCLI = ClaudeAgentBackend(environment: ["PATH": directory.appendingPathComponent("missing").path, "ANTHROPIC_API_KEY": "sk-test"])
@@ -158,10 +143,26 @@ final class ClaudeAgentBackendTests: XCTestCase {
         }
     }
 
+    func testUsesTheRunnersAnthropicKey() async throws {
+        let backend = try backend(lines: [Line.initLine, Line.successLine], environment: [:])
+        let runner = runner(backend, credentials: .keys([anthropic: "sk-runner"]))
+        XCTAssertNoThrow(try runner.validate(spec()))
+
+        let result = await runner.run(spec())
+        XCTAssertEqual(result.status, .completed, result.error ?? "")
+        XCTAssertTrue(try read("env.txt").contains("ANTHROPIC_API_KEY=sk-runner"))
+    }
+
+    func testRunWithoutAResultThrowsNoResult() async throws {
+        let backend = try backend(lines: [Line.initLine])
+        let result = await runner(backend).run(spec())
+        XCTAssertEqual(result.status, .failed)
+        XCTAssertEqual(result.error, ClaudeAgentError.noResult.errorDescription)
+    }
+
     func testBuiltInBackendsIncludeClaudeAgent() {
-        let ids: [AgentBackendID] = [any AgentBackend].builtIn.map(\.id)
-        XCTAssertEqual(ids, [ClaudeAgentBackend.id])
-        XCTAssertTrue(AgentRunner(providers: .builtIn, backends: .builtIn).availableBackends.contains("claude-agent"))
+        XCTAssertEqual(AgentBackendRegistry.builtIn.ids, [.claudeAgent, .langTools])
+        XCTAssertNotNil(AgentBackendRegistry.builtIn.backend(for: "claude-agent"))
     }
 }
 #endif

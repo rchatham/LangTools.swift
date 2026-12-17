@@ -14,14 +14,18 @@ import AgentRuntime
 import ClaudeAgent
 import JSON
 
-extension Array where Element == any AgentBackend {
-    /// The backends that ship with LangTools besides its own loop: `claude-agent` on macOS
-    /// and Linux.
-    public static var builtIn: [any AgentBackend] {
+extension AgentBackendID {
+    /// Runs the spec on the `claude` CLI. See `ClaudeAgentBackend`.
+    public static let claudeAgent: AgentBackendID = "claude-agent"
+}
+
+extension AgentBackendRegistry {
+    /// LangTools' own loop, plus `claude-agent` on macOS and Linux.
+    public static var builtIn: AgentBackendRegistry {
         #if os(macOS) || os(Linux)
-        return [ClaudeAgentBackend()]
+        return AgentBackendRegistry([ClaudeAgentBackend()])
         #else
-        return []
+        return AgentBackendRegistry()
         #endif
     }
 }
@@ -39,11 +43,11 @@ extension Array where Element == any AgentBackend {
 /// - `baseURL` becomes `ANTHROPIC_BASE_URL`.
 /// - `delegates` are not supported; Claude Agent has its own subagents.
 ///
-/// The CLI authenticates with `ANTHROPIC_API_KEY`, or with Bedrock or Vertex settings, from
-/// `environment`. Only the variables in `ClaudeAgentEnvironment` reach the child.
+/// The CLI authenticates with the runner's Anthropic key from `AgentCredentials`. Without
+/// one it uses `ANTHROPIC_API_KEY`, or Bedrock or Vertex settings, from `environment`. Only
+/// the variables in `ClaudeAgentEnvironment` reach the child.
 public struct ClaudeAgentBackend: AgentBackend {
-    public static let id: AgentBackendID = "claude-agent"
-    public var id: AgentBackendID { Self.id }
+    public var id: AgentBackendID { .claudeAgent }
 
     /// Nil uses the first `claude` on the environment's `PATH`.
     public var executableURL: URL?
@@ -67,30 +71,30 @@ public struct ClaudeAgentBackend: AgentBackend {
         self.options = options
     }
 
-    public func validate(_ spec: AgentSpec) throws {
+    public func validate(_ spec: AgentSpec, context: AgentBackendContext) throws {
         guard spec.provider.rawValue == "anthropic" else {
             throw AgentRuntimeError.invalidSpec("Spec '\(spec.name)' runs on claude-agent, which only runs Anthropic models; set provider to \"anthropic\".")
         }
         guard spec.delegates.isEmpty else {
             throw AgentRuntimeError.invalidSpec("Spec '\(spec.name)' runs on claude-agent, which doesn't run delegates.")
         }
-        _ = try client(for: spec)
-        let usesCloudProvider = ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"].contains { !(environment[$0] ?? "").isEmpty }
-        guard usesCloudProvider || !(environment["ANTHROPIC_API_KEY"] ?? "").isEmpty else {
+        let client = try client(for: spec, context: context)
+        let usesCloudProvider = ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"].contains { !(client.environment[$0] ?? "").isEmpty }
+        guard usesCloudProvider || !(client.environment["ANTHROPIC_API_KEY"] ?? "").isEmpty else {
             throw AgentRuntimeError.missingCredential(provider: "anthropic", environmentVariable: "ANTHROPIC_API_KEY")
         }
         _ = try runOptions(for: spec)
     }
 
-    public func run(_ spec: AgentSpec, eventHandler: @escaping (AgentEvent) -> Void) async throws -> String {
-        let client = try client(for: spec)
+    public func run(_ spec: AgentSpec, context: AgentBackendContext, eventHandler: @escaping (AgentEvent) -> Void) async throws -> String {
+        let client = try client(for: spec, context: context)
         let options = try runOptions(for: spec)
         let prompt = Self.prompt(for: spec)
         let task = spec.messages.last(where: { $0.role == .user })?.content ?? prompt
         eventHandler(.started(agent: spec.name, parent: nil, task: task))
 
         var final: ClaudeAgentResult?
-        for try await event in client.run(prompt: prompt, options: options) {
+        for try await event in client.stream(prompt: prompt, options: options) {
             switch event {
             case .assistant(let message):
                 for block in message.content {
@@ -113,24 +117,26 @@ public struct ClaudeAgentBackend: AgentBackend {
             }
         }
 
-        guard let final else { throw AgentError("Claude Agent stopped without a result.") }
+        guard let final else { throw ClaudeAgentError.noResult }
         guard final.isSuccess else {
-            let message = final.errors.isEmpty ? (final.result ?? "Claude Agent stopped: \(final.subtype)") : final.errors.joined(separator: "\n")
-            eventHandler(.completed(agent: spec.name, result: message, is_error: true))
-            throw AgentError(message)
+            let errors = final.errors.isEmpty ? (final.text.map { [$0] } ?? []) : final.errors
+            let error = ClaudeAgentError.runFailed(subtype: final.subtype, errors: errors)
+            eventHandler(.completed(agent: spec.name, result: error.errorDescription ?? final.subtype, is_error: true))
+            throw error
         }
         let output: String
         if spec.responseSchema != nil, let structured = final.structuredOutput {
             output = Self.string(from: structured)
         } else {
-            output = final.result ?? ""
+            output = final.text ?? ""
         }
         eventHandler(.completed(agent: spec.name, result: output))
         return output
     }
 
-    private func client(for spec: AgentSpec) throws -> ClaudeAgentClient {
-        var childEnvironment = ClaudeAgentEnvironment.make(parent: environment)
+    private func client(for spec: AgentSpec, context: AgentBackendContext) throws -> ClaudeAgentClient {
+        let apiKey = context.providers.registration(for: spec.provider).flatMap(context.credentials.apiKey(for:))
+        var childEnvironment = ClaudeAgentEnvironment.make(parent: environment, apiKey: apiKey)
         if let baseURL = spec.baseURL { childEnvironment["ANTHROPIC_BASE_URL"] = baseURL.absoluteString }
         guard let executable = executableURL ?? ClaudeAgentClient.locateExecutable(path: environment["PATH"]) else {
             throw ClaudeAgentError.executableNotFound
@@ -153,9 +159,7 @@ public struct ClaudeAgentBackend: AgentBackend {
             options.allowedTools.append(tool)
         }
         if let schema = spec.responseSchema {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-            options.jsonSchema = String(decoding: try encoder.encode(schema), as: UTF8.self)
+            options.jsonSchema = try JSON(data: JSONEncoder().encode(schema))
         }
         return options
     }

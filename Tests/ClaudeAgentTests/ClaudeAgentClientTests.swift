@@ -6,6 +6,7 @@
 //
 
 import XCTest
+import TestUtils
 @testable import ClaudeAgent
 
 #if os(macOS) || os(Linux)
@@ -13,9 +14,7 @@ final class ClaudeAgentClientTests: XCTestCase {
     private var directory: URL!
 
     override func setUpWithError() throws {
-        directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("claude-agent-tests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        directory = try FakeClaudeCLI.makeDirectory()
     }
 
     override func tearDownWithError() throws {
@@ -23,11 +22,8 @@ final class ClaudeAgentClientTests: XCTestCase {
     }
 
     /// Writes an executable script named `claude` and returns a client for it.
-    private func fakeCLI(_ body: String, fixture: String = Fixtures.successfulRun, timeout: TimeInterval? = nil) throws -> ClaudeAgentClient {
-        try fixture.write(to: directory.appendingPathComponent("fixture.ndjson"), atomically: true, encoding: .utf8)
-        let script = directory.appendingPathComponent("claude")
-        try ("#!/bin/sh\nDIR=\"$(dirname \"$0\")\"\n" + body + "\n").write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: NSNumber(value: Int16(0o755))], ofItemAtPath: script.path)
+    private func fakeCLI(_ body: String = FakeClaudeCLI.recordingBody, fixture: String = ClaudeAgentFixtures.successfulRun, timeout: TimeInterval? = nil) throws -> ClaudeAgentClient {
+        let script = try FakeClaudeCLI.install(in: directory, body: body, fixture: fixture)
         let environment = ClaudeAgentEnvironment.make(parent: [
             "PATH": "/usr/bin:/bin",
             "ANTHROPIC_API_KEY": "sk-test",
@@ -41,17 +37,12 @@ final class ClaudeAgentClientTests: XCTestCase {
     }
 
     func testStreamsARunAndPassesThePromptArgumentsAndEnvironment() async throws {
-        let client = try fakeCLI("""
-        cat > "$DIR/stdin.txt"
-        printf '%s\\n' "$@" > "$DIR/args.txt"
-        env > "$DIR/env.txt"
-        cat "$DIR/fixture.ndjson"
-        """)
-        let run = try await client.complete(prompt: "Summarize the README.", options: ClaudeAgentOptions(model: "claude-sonnet-4-6", maxTurns: 3))
+        let client = try fakeCLI()
+        let run = try await client.perform(prompt: "Summarize the README.", options: ClaudeAgentOptions(model: "claude-sonnet-4-6", maxTurns: 3))
 
-        XCTAssertEqual(run.sessionID, Fixtures.sessionID)
+        XCTAssertEqual(run.sessionID, ClaudeAgentFixtures.sessionID)
         XCTAssertEqual(run.assistantText, ["Let me look.", "The README says hello."])
-        XCTAssertEqual(run.result?.result, "The README says hello.")
+        XCTAssertEqual(run.result?.text, "The README says hello.")
         XCTAssertEqual(run.events.count, 7)
 
         XCTAssertEqual(try read("stdin.txt"), "Summarize the README.")
@@ -69,7 +60,7 @@ final class ClaudeAgentClientTests: XCTestCase {
         exit 3
         """)
         do {
-            _ = try await client.complete(prompt: "hi")
+            _ = try await client.perform(prompt: "hi")
             XCTFail("expected an error")
         } catch let error as ClaudeAgentError {
             XCTAssertEqual(error, .processFailed(status: 3, stderr: "Invalid API key"))
@@ -81,8 +72,8 @@ final class ClaudeAgentClientTests: XCTestCase {
         cat > /dev/null
         cat "$DIR/fixture.ndjson"
         exit 1
-        """, fixture: Fixtures.initLine + "\n" + Fixtures.maxTurnsLine + "\n")
-        let run = try await client.complete(prompt: "hi")
+        """, fixture: ClaudeAgentFixtures.initLine + "\n" + ClaudeAgentFixtures.maxTurnsLine + "\n")
+        let run = try await client.perform(prompt: "hi")
         XCTAssertEqual(run.result?.subtype, "error_max_turns")
     }
 
@@ -93,7 +84,7 @@ final class ClaudeAgentClientTests: XCTestCase {
         """, timeout: 0.5)
         let start = Date()
         do {
-            _ = try await client.complete(prompt: "hi")
+            _ = try await client.perform(prompt: "hi")
             XCTFail("expected a timeout")
         } catch let error as ClaudeAgentError {
             XCTAssertEqual(error, .timedOut)
@@ -110,7 +101,7 @@ final class ClaudeAgentClientTests: XCTestCase {
         """)
         let task = Task {
             var count = 0
-            for try await _ in client.run(prompt: "hi") { count += 1 }
+            for try await _ in client.stream(prompt: "hi") { count += 1 }
             return count
         }
         // Wait for the script to start and record its pid, then cancel.
@@ -136,7 +127,7 @@ final class ClaudeAgentClientTests: XCTestCase {
         let client = try fakeCLI("cat > /dev/null")
         let prompt = String(repeating: "x", count: ClaudeAgentClient.maximumPromptBytes + 1)
         do {
-            _ = try await client.complete(prompt: prompt)
+            _ = try await client.perform(prompt: prompt)
             XCTFail("expected an error")
         } catch let error as ClaudeAgentError {
             XCTAssertEqual(error, .promptTooLarge(limit: ClaudeAgentClient.maximumPromptBytes))

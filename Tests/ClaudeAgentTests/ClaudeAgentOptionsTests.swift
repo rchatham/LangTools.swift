@@ -4,6 +4,7 @@
 //
 
 import XCTest
+import JSON
 @testable import ClaudeAgent
 
 final class ClaudeAgentOptionsTests: XCTestCase {
@@ -28,7 +29,7 @@ final class ClaudeAgentOptionsTests: XCTestCase {
             appendSystemPrompt: "Answer briefly.",
             resumeSessionID: "abc",
             mcpConfigPath: "/tmp/mcp.json",
-            jsonSchema: #"{"type":"object"}"#,
+            jsonSchema: .object(["type": .string("object"), "required": .array([.string("answer")])]),
             includePartialMessages: true,
             additionalArguments: ["--debug"]
         )
@@ -46,9 +47,15 @@ final class ClaudeAgentOptionsTests: XCTestCase {
             "--append-system-prompt", "Answer briefly.",
             "--resume", "abc",
             "--mcp-config", "/tmp/mcp.json",
-            "--json-schema", #"{"type":"object"}"#,
+            "--json-schema", #"{"required":["answer"],"type":"object"}"#,
             "--debug",
         ])
+    }
+
+    func testPermissionModeIsCodedAsItsString() throws {
+        let data = try JSONEncoder().encode([ClaudeAgentPermissionMode.acceptEdits])
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), #"["acceptEdits"]"#)
+        XCTAssertEqual(try JSONDecoder().decode([ClaudeAgentPermissionMode].self, from: data), [.acceptEdits])
     }
 }
 

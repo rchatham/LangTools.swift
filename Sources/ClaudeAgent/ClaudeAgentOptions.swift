@@ -6,12 +6,24 @@
 //
 
 import Foundation
+import JSON
 
 /// How the CLI handles a tool call that needs permission.
-public struct ClaudeAgentPermissionMode: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral {
-    public var rawValue: String
+public struct ClaudeAgentPermissionMode: RawRepresentable, Hashable, Codable, Sendable, ExpressibleByStringLiteral, CustomStringConvertible {
+    public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(stringLiteral value: String) { self.rawValue = value }
+
+    public init(from decoder: Decoder) throws {
+        rawValue = try decoder.singleValueContainer().decode(String.self)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    public var description: String { rawValue }
 
     /// Ask for permission through `permissionPromptTool`, or deny when there is none.
     public static let `default`: ClaudeAgentPermissionMode = "default"
@@ -45,9 +57,9 @@ public struct ClaudeAgentOptions: Equatable, Sendable {
     public var resumeSessionID: String?
     /// Path to an MCP config file, passed to `--mcp-config`.
     public var mcpConfigPath: String?
-    /// A JSON Schema, as JSON text, that the final answer must match.
+    /// A JSON Schema that the final answer must match, passed to `--json-schema`.
     /// The parsed answer arrives in `ClaudeAgentResult.structuredOutput`.
-    public var jsonSchema: String?
+    public var jsonSchema: JSON?
     /// Streams text as it is written, as `.textDelta` events.
     public var includePartialMessages: Bool
     /// Runs with `--bare`: no hooks, CLAUDE.md, plugins or MCP discovery, and only
@@ -68,7 +80,7 @@ public struct ClaudeAgentOptions: Equatable, Sendable {
         appendSystemPrompt: String? = nil,
         resumeSessionID: String? = nil,
         mcpConfigPath: String? = nil,
-        jsonSchema: String? = nil,
+        jsonSchema: JSON? = nil,
         includePartialMessages: Bool = false,
         bare: Bool = true,
         additionalArguments: [String] = []
@@ -108,8 +120,17 @@ public struct ClaudeAgentOptions: Equatable, Sendable {
         if let appendSystemPrompt { arguments += ["--append-system-prompt", appendSystemPrompt] }
         if let resumeSessionID { arguments += ["--resume", resumeSessionID] }
         if let mcpConfigPath { arguments += ["--mcp-config", mcpConfigPath] }
-        if let jsonSchema { arguments += ["--json-schema", jsonSchema] }
+        if let jsonSchema { arguments += ["--json-schema", Self.compactText(jsonSchema)] }
         arguments += additionalArguments
         return arguments
+    }
+
+    /// JSON text with sorted keys and no extra whitespace, so the same schema always gives
+    /// the same argument.
+    static func compactText(_ json: JSON) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(json) else { return "{}" }
+        return String(decoding: data, as: UTF8.self)
     }
 }

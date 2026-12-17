@@ -65,7 +65,7 @@ public struct ClaudeAgentClient: Sendable {
     /// Starts a run and streams its events. The stream ends after the `result` event
     /// once the process exits, and throws if the process fails before sending one.
     /// Cancelling the consuming task stops the process.
-    public func run(prompt: String, options: ClaudeAgentOptions = ClaudeAgentOptions()) -> AsyncThrowingStream<ClaudeAgentEvent, Error> {
+    public func stream(prompt: String, options: ClaudeAgentOptions = ClaudeAgentOptions()) -> AsyncThrowingStream<ClaudeAgentEvent, Error> {
         AsyncThrowingStream { continuation in
             let promptData = Data(prompt.utf8)
             guard promptData.count <= Self.maximumPromptBytes else {
@@ -176,9 +176,10 @@ public struct ClaudeAgentClient: Sendable {
     }
 
     /// Runs to the end and returns the final result, with the text of every assistant message.
-    public func complete(prompt: String, options: ClaudeAgentOptions = ClaudeAgentOptions()) async throws -> ClaudeAgentRun {
+    /// An error result, such as `error_max_turns`, is returned rather than thrown.
+    public func perform(prompt: String, options: ClaudeAgentOptions = ClaudeAgentOptions()) async throws -> ClaudeAgentRun {
         var run = ClaudeAgentRun()
-        for try await event in self.run(prompt: prompt, options: options) {
+        for try await event in stream(prompt: prompt, options: options) {
             run.events.append(event)
             switch event {
             case .systemInit(let info): run.sessionID = info.sessionID
@@ -198,6 +199,13 @@ public struct ClaudeAgentRun: Equatable, Sendable {
     public var assistantText: [String] = []
     public var result: ClaudeAgentResult?
     public var events: [ClaudeAgentEvent] = []
+
+    public init(sessionID: String? = nil, assistantText: [String] = [], result: ClaudeAgentResult? = nil, events: [ClaudeAgentEvent] = []) {
+        self.sessionID = sessionID
+        self.assistantText = assistantText
+        self.result = result
+        self.events = events
+    }
 }
 
 private final class RunState: @unchecked Sendable {

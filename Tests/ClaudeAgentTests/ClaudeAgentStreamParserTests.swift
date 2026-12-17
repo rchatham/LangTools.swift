@@ -5,21 +5,24 @@
 
 import XCTest
 import JSON
+import TestUtils
 @testable import ClaudeAgent
 
 final class ClaudeAgentStreamParserTests: XCTestCase {
     func testDecodesAWholeRun() throws {
         var parser = ClaudeAgentStreamParser()
-        let events = try parser.append(Data(Fixtures.successfulRun.utf8)) + parser.finish()
+        let events = try parser.append(Data(ClaudeAgentFixtures.successfulRun.utf8)) + parser.finish()
         XCTAssertEqual(events.count, 7)
 
         guard case .systemInit(let info) = events[0] else { return XCTFail("expected init, got \(events[0])") }
-        XCTAssertEqual(info.sessionID, Fixtures.sessionID)
+        XCTAssertEqual(info.sessionID, ClaudeAgentFixtures.sessionID)
         XCTAssertEqual(info.model, "claude-sonnet-4-6")
         XCTAssertEqual(info.tools, ["Read", "Bash"])
         XCTAssertEqual(info.mcpServers, [ClaudeAgentMCPServerStatus(name: "docs", status: "connected")])
         XCTAssertEqual(info.apiKeySource, "ANTHROPIC_API_KEY")
         XCTAssertEqual(info.cliVersion, "2.1.0")
+        XCTAssertEqual(info.workingDirectory, "/tmp/work")
+        XCTAssertEqual(info.permissionMode, .default)
 
         guard case .assistant(let toolUse) = events[1] else { return XCTFail("expected assistant, got \(events[1])") }
         XCTAssertEqual(toolUse.text, "Let me look.")
@@ -34,7 +37,7 @@ final class ClaudeAgentStreamParserTests: XCTestCase {
         guard case .toolResults(let results) = events[2] else { return XCTFail("expected tool results, got \(events[2])") }
         XCTAssertEqual(results.results, [ClaudeAgentToolResult(toolUseID: "toolu_1", isError: false, text: "Hello")])
 
-        XCTAssertEqual(events[3], .textDelta("The README", sessionID: Fixtures.sessionID))
+        XCTAssertEqual(events[3], .textDelta("The README", sessionID: ClaudeAgentFixtures.sessionID))
         XCTAssertEqual(events[4], .apiRetry(ClaudeAgentRetry(attempt: 1, maxRetries: 10, retryDelayMilliseconds: 500, errorStatus: 529)))
 
         guard case .assistant(let answer) = events[5] else { return XCTFail("expected assistant, got \(events[5])") }
@@ -42,8 +45,8 @@ final class ClaudeAgentStreamParserTests: XCTestCase {
 
         guard case .result(let result) = events[6] else { return XCTFail("expected result, got \(events[6])") }
         XCTAssertTrue(result.isSuccess)
-        XCTAssertEqual(result.result, "The README says hello.")
-        XCTAssertEqual(result.numTurns, 2)
+        XCTAssertEqual(result.text, "The README says hello.")
+        XCTAssertEqual(result.turnCount, 2)
         XCTAssertEqual(result.durationMilliseconds, 2400)
         XCTAssertEqual(result.totalCostUSD, 0.0123)
         XCTAssertEqual(result.structuredOutput, .object(["answer": .string("hello")]))
@@ -51,7 +54,7 @@ final class ClaudeAgentStreamParserTests: XCTestCase {
 
     func testKeepsLinesSplitAcrossChunks() throws {
         var parser = ClaudeAgentStreamParser()
-        let bytes = Array(Fixtures.successfulRun.utf8)
+        let bytes = Array(ClaudeAgentFixtures.successfulRun.utf8)
         var events: [ClaudeAgentEvent] = []
         // Seven bytes at a time splits every line, and some UTF-8 sequences, mid-way.
         var index = 0
@@ -62,12 +65,12 @@ final class ClaudeAgentStreamParserTests: XCTestCase {
         }
         events += try parser.finish()
         XCTAssertEqual(events.count, 7)
-        XCTAssertEqual(events[3], .textDelta("The README", sessionID: Fixtures.sessionID))
+        XCTAssertEqual(events[3], .textDelta("The README", sessionID: ClaudeAgentFixtures.sessionID))
     }
 
     func testDecodesALastLineWithoutANewline() throws {
         var parser = ClaudeAgentStreamParser()
-        XCTAssertEqual(try parser.append(Data(Fixtures.successLine.utf8)), [])
+        XCTAssertEqual(try parser.append(Data(ClaudeAgentFixtures.successLine.utf8)), [])
         let events = try parser.finish()
         XCTAssertEqual(events.count, 1)
         guard case .result = events[0] else { return XCTFail("expected result, got \(events[0])") }
@@ -75,13 +78,13 @@ final class ClaudeAgentStreamParserTests: XCTestCase {
 
     func testSkipsBlankLines() throws {
         var parser = ClaudeAgentStreamParser()
-        let events = try parser.append(Data("\n  \r\n\(Fixtures.unknownLine)\r\n\n".utf8)) + parser.finish()
+        let events = try parser.append(Data("\n  \r\n\(ClaudeAgentFixtures.unknownLine)\r\n\n".utf8)) + parser.finish()
         XCTAssertEqual(events.count, 1)
     }
 
     func testKeepsUnknownMessagesWhole() throws {
         var parser = ClaudeAgentStreamParser()
-        let events = try parser.append(Data((Fixtures.unknownLine + "\n").utf8))
+        let events = try parser.append(Data((ClaudeAgentFixtures.unknownLine + "\n").utf8))
         guard case .other(let type, let subtype, let message) = events.first else { return XCTFail("expected other, got \(events)") }
         XCTAssertEqual(type, "system")
         XCTAssertEqual(subtype, "compact_boundary")
@@ -90,13 +93,13 @@ final class ClaudeAgentStreamParserTests: XCTestCase {
 
     func testDecodesAnErrorResult() throws {
         var parser = ClaudeAgentStreamParser()
-        let events = try parser.append(Data((Fixtures.maxTurnsLine + "\n").utf8))
+        let events = try parser.append(Data((ClaudeAgentFixtures.maxTurnsLine + "\n").utf8))
         guard case .result(let result) = events.first else { return XCTFail("expected result, got \(events)") }
         XCTAssertFalse(result.isSuccess)
         XCTAssertTrue(result.isError)
         XCTAssertEqual(result.subtype, "error_max_turns")
         XCTAssertEqual(result.errors, ["Reached maximum number of turns (1)"])
-        XCTAssertNil(result.result)
+        XCTAssertNil(result.text)
     }
 
     func testDecodesAToolResultWithStringContent() throws {

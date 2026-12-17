@@ -242,7 +242,7 @@ let command = AgentRuntimeCommand(providers: .builtIn, backends: backends)
 
 The runner does the same work for every backend: it checks the spec's structure, applies `timeoutSeconds`, records the events and builds the `AgentRunResult`, so results and webhook deliveries look the same whichever backend ran. Each backend gets an `AgentBackendContext` with the runner's providers, tools and credentials, so API keys come from the same place whichever backend runs. An unknown backend makes the spec invalid; `langtools-agent backends` lists the registered ones. Delegates run on their parent's backend. A backend registered with the ID `langtools` replaces LangTools' own loop.
 
-`AgentRuntimeProviders` ships one backend, `claude-agent`, which runs the spec on the `claude` CLI (see [ClaudeAgent](../ClaudeAgent/README.md)). `langtools-agent` registers it, and `[any AgentBackend].builtIn` returns it for your own runner.
+`AgentRuntimeProviders` ships one backend, `claude-agent`, which runs the spec on the `claude` CLI (see [ClaudeAgent](../ClaudeAgent/README.md)). `langtools-agent` registers it, and `AgentBackendRegistry.builtIn` returns it with LangTools' own loop for your own runner.
 
 ## Built-in providers
 

@@ -6,6 +6,9 @@
 //  Only the fields a caller needs are typed; message types this module doesn't know
 //  arrive as `.other` so a newer CLI doesn't break older code.
 //
+//  Messages are read with `JSON` subscripts rather than `Codable`, so a message whose
+//  shape changes in a newer CLI still decodes, and an unknown one is kept whole.
+//
 
 import Foundation
 import JSON
@@ -30,17 +33,43 @@ public enum ClaudeAgentEvent: Equatable, Sendable {
 public struct ClaudeAgentSessionInfo: Equatable, Sendable {
     public var sessionID: String
     public var model: String?
-    public var cwd: String?
+    /// The directory the agent works in.
+    public var workingDirectory: String?
     public var tools: [String]
     public var mcpServers: [ClaudeAgentMCPServerStatus]
-    public var permissionMode: String?
+    public var permissionMode: ClaudeAgentPermissionMode?
     public var apiKeySource: String?
     public var cliVersion: String?
+
+    public init(
+        sessionID: String,
+        model: String? = nil,
+        workingDirectory: String? = nil,
+        tools: [String] = [],
+        mcpServers: [ClaudeAgentMCPServerStatus] = [],
+        permissionMode: ClaudeAgentPermissionMode? = nil,
+        apiKeySource: String? = nil,
+        cliVersion: String? = nil
+    ) {
+        self.sessionID = sessionID
+        self.model = model
+        self.workingDirectory = workingDirectory
+        self.tools = tools
+        self.mcpServers = mcpServers
+        self.permissionMode = permissionMode
+        self.apiKeySource = apiKeySource
+        self.cliVersion = cliVersion
+    }
 }
 
 public struct ClaudeAgentMCPServerStatus: Equatable, Sendable {
     public var name: String
     public var status: String
+
+    public init(name: String, status: String) {
+        self.name = name
+        self.status = status
+    }
 }
 
 public enum ClaudeAgentContentBlock: Equatable, Sendable {
@@ -60,6 +89,22 @@ public struct ClaudeAgentAssistantMessage: Equatable, Sendable {
     /// Set when the API request behind this message failed, such as `rate_limit`.
     public var error: String?
 
+    public init(
+        sessionID: String? = nil,
+        parentToolUseID: String? = nil,
+        content: [ClaudeAgentContentBlock],
+        model: String? = nil,
+        stopReason: String? = nil,
+        error: String? = nil
+    ) {
+        self.sessionID = sessionID
+        self.parentToolUseID = parentToolUseID
+        self.content = content
+        self.model = model
+        self.stopReason = stopReason
+        self.error = error
+    }
+
     /// The message's text blocks, joined.
     public var text: String {
         content.compactMap { block in
@@ -74,12 +119,24 @@ public struct ClaudeAgentToolResult: Equatable, Sendable {
     public var isError: Bool
     /// The result's text, with text blocks joined.
     public var text: String
+
+    public init(toolUseID: String, isError: Bool = false, text: String) {
+        self.toolUseID = toolUseID
+        self.isError = isError
+        self.text = text
+    }
 }
 
 public struct ClaudeAgentToolResults: Equatable, Sendable {
     public var sessionID: String?
     public var parentToolUseID: String?
     public var results: [ClaudeAgentToolResult]
+
+    public init(sessionID: String? = nil, parentToolUseID: String? = nil, results: [ClaudeAgentToolResult]) {
+        self.sessionID = sessionID
+        self.parentToolUseID = parentToolUseID
+        self.results = results
+    }
 }
 
 public struct ClaudeAgentRetry: Equatable, Sendable {
@@ -87,6 +144,13 @@ public struct ClaudeAgentRetry: Equatable, Sendable {
     public var maxRetries: Int?
     public var retryDelayMilliseconds: Int?
     public var errorStatus: Int?
+
+    public init(attempt: Int, maxRetries: Int? = nil, retryDelayMilliseconds: Int? = nil, errorStatus: Int? = nil) {
+        self.attempt = attempt
+        self.maxRetries = maxRetries
+        self.retryDelayMilliseconds = retryDelayMilliseconds
+        self.errorStatus = errorStatus
+    }
 }
 
 public struct ClaudeAgentResult: Equatable, Sendable {
@@ -96,15 +160,41 @@ public struct ClaudeAgentResult: Equatable, Sendable {
     public var isError: Bool
     public var sessionID: String?
     /// The final answer's text, on success.
-    public var result: String?
+    public var text: String?
     /// The parsed answer when the run had a `jsonSchema`.
     public var structuredOutput: JSON?
     public var errors: [String]
-    public var numTurns: Int?
+    public var turnCount: Int?
     public var durationMilliseconds: Int?
     public var totalCostUSD: Double?
     public var stopReason: String?
     public var usage: JSON?
+
+    public init(
+        subtype: String,
+        isError: Bool,
+        sessionID: String? = nil,
+        text: String? = nil,
+        structuredOutput: JSON? = nil,
+        errors: [String] = [],
+        turnCount: Int? = nil,
+        durationMilliseconds: Int? = nil,
+        totalCostUSD: Double? = nil,
+        stopReason: String? = nil,
+        usage: JSON? = nil
+    ) {
+        self.subtype = subtype
+        self.isError = isError
+        self.sessionID = sessionID
+        self.text = text
+        self.structuredOutput = structuredOutput
+        self.errors = errors
+        self.turnCount = turnCount
+        self.durationMilliseconds = durationMilliseconds
+        self.totalCostUSD = totalCostUSD
+        self.stopReason = stopReason
+        self.usage = usage
+    }
 
     public var isSuccess: Bool { subtype == "success" && !isError }
 }
@@ -131,13 +221,13 @@ extension ClaudeAgentEvent {
             self = .systemInit(ClaudeAgentSessionInfo(
                 sessionID: sessionID,
                 model: message["model"]?.stringValue,
-                cwd: message["cwd"]?.stringValue,
+                workingDirectory: message["cwd"]?.stringValue,
                 tools: message["tools"]?.arrayValue?.compactMap(\.stringValue) ?? [],
                 mcpServers: message["mcp_servers"]?.arrayValue?.compactMap { server in
                     guard let name = server["name"]?.stringValue else { return nil }
                     return ClaudeAgentMCPServerStatus(name: name, status: server["status"]?.stringValue ?? "")
                 } ?? [],
-                permissionMode: message["permissionMode"]?.stringValue,
+                permissionMode: message["permissionMode"]?.stringValue.map(ClaudeAgentPermissionMode.init(rawValue:)),
                 apiKeySource: message["apiKeySource"]?.stringValue,
                 cliVersion: message["claude_code_version"]?.stringValue
             ))
@@ -181,10 +271,10 @@ extension ClaudeAgentEvent {
                 subtype: subtype ?? "",
                 isError: message["is_error"]?.boolValue ?? (subtype != "success"),
                 sessionID: sessionID,
-                result: message["result"]?.stringValue,
+                text: message["result"]?.stringValue,
                 structuredOutput: message["structured_output"],
                 errors: message["errors"]?.arrayValue?.compactMap(\.stringValue) ?? [],
-                numTurns: message["num_turns"]?.intValue,
+                turnCount: message["num_turns"]?.intValue,
                 durationMilliseconds: message["duration_ms"]?.intValue,
                 totalCostUSD: message["total_cost_usd"]?.doubleValue,
                 stopReason: message["stop_reason"]?.stringValue,
