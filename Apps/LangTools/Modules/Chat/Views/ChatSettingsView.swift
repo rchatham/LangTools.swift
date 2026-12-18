@@ -15,6 +15,7 @@ public struct ChatSettingsView: View {
     @State private var isEditingSystemMessage = false
     @State private var showingOllamaSettings = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.chatSettingsStyle) private var style
     @State private var selectedTab: SettingsTab = .general
     @State private var selectedCustomTab: String? = nil
     @State private var didLoadMobileSettings = false
@@ -24,6 +25,7 @@ public struct ChatSettingsView: View {
 
     public enum SettingsTab: String, CaseIterable, Identifiable {
         case general = "General"
+        case providers = "Providers"
         case context = "Context"
         case advanced = "Advanced"
         case localModels = "Local Models"
@@ -34,6 +36,7 @@ public struct ChatSettingsView: View {
         public var icon: String {
             switch self {
             case .general: return "gear"
+            case .providers: return "key.horizontal"
             case .context: return "text.bubble"
             case .advanced: return "slider.horizontal.3"
             case .localModels: return "cpu"
@@ -75,8 +78,26 @@ public struct ChatSettingsView: View {
         .onChange(of: viewModel.isProxyContext) { _, isProxy in
             if isProxy {
                 showingOllamaSettings = false
-                if selectedTab == .localModels { selectedTab = .general }
+                if selectedTab == .localModels || selectedTab == .providers { selectedTab = .general }
             }
+        }
+    }
+
+    /// Whether the Providers tab/page (model access + Codex Helper pairing) is shown.
+    ///
+    /// Proxy (Botsworth server) contexts supply models server-side, so there is
+    /// nothing for the user to connect. Unlike the old inline section, this does
+    /// not depend on the selected model: picking an Ollama or Apple model should
+    /// not take away the place where you add an API key for another provider.
+    private var showsProviders: Bool {
+        !viewModel.isProxyContext
+    }
+
+    private func isTabVisible(_ tab: SettingsTab) -> Bool {
+        switch tab {
+        case .localModels: return !viewModel.isProxyContext
+        case .providers: return showsProviders
+        case .general, .context, .advanced, .tools: return true
         }
     }
 
@@ -118,7 +139,7 @@ public struct ChatSettingsView: View {
                     .listRowSeparator(.hidden)
                 #endif
 
-                ForEach(SettingsTab.allCases.filter { !viewModel.isProxyContext || $0 != .localModels }) { tab in
+                ForEach(SettingsTab.allCases.filter(isTabVisible)) { tab in
                     Button(action: {
                         selectedTab = tab
                         selectedCustomTab = nil
@@ -133,8 +154,8 @@ public struct ChatSettingsView: View {
                     .buttonStyle(PlainButtonStyle())
                     .accessibilityIdentifier("settings.\(tab.rawValue)Tab")
                     .padding(.vertical, 4)
-                    .background(selectedCustomTab == nil && selectedTab == tab ? (colorScheme == .dark ? Color.gray.opacity(0.3) : Color.blue.opacity(0.1)) : Color.clear)
-                    .cornerRadius(6)
+                    .background(selectedCustomTab == nil && selectedTab == tab ? style.resolvedSelection(colorScheme) : Color.clear)
+                    .cornerRadius(style.resolvedSelectionRadius)
                 }
 
                 // Custom tabs from app (e.g., Backend)
@@ -151,14 +172,15 @@ public struct ChatSettingsView: View {
                     }
                     .buttonStyle(PlainButtonStyle())
                     .padding(.vertical, 4)
-                    .background(selectedCustomTab == customTab.id ? (colorScheme == .dark ? Color.gray.opacity(0.3) : Color.blue.opacity(0.1)) : Color.clear)
-                    .cornerRadius(6)
+                    .background(selectedCustomTab == customTab.id ? style.resolvedSelection(colorScheme) : Color.clear)
+                    .cornerRadius(style.resolvedSelectionRadius)
                 }
             }
             .listStyle(PlainListStyle())
             .frame(width: 200)
             #if os(macOS)
-            .background(colorScheme == .dark ? Color(.controlBackgroundColor).opacity(0.5) : Color(.windowBackgroundColor).opacity(0.5))
+            .scrollContentBackground(style.sidebarBackground == nil ? .automatic : .hidden)
+            .background(style.resolvedSidebarBackground(colorScheme))
             #endif
 
             // Divider
@@ -174,6 +196,8 @@ public struct ChatSettingsView: View {
                         switch selectedTab {
                         case .general:
                             generalSettingsView
+                        case .providers:
+                            providersSettingsView
                         case .context:
                             contextSettingsView
                         case .advanced:
@@ -196,7 +220,7 @@ public struct ChatSettingsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             #if os(macOS)
-            .background(colorScheme == .dark ? Color(.windowBackgroundColor) : Color(.textBackgroundColor))
+            .background(style.resolvedDetailBackground(colorScheme))
             #endif
         }
         .frame(minWidth: 700, minHeight: 500)
@@ -207,6 +231,7 @@ public struct ChatSettingsView: View {
         }
         .sheet(isPresented: $isEditingSystemMessage) {
             SystemMessageEditor(systemMessage: $viewModel.systemMessage)
+                .chatSettingsStyle(style)
         }
         #if !os(watchOS) && !os(tvOS)
         .sheet(isPresented: $showingOllamaSettings) {
@@ -219,6 +244,7 @@ public struct ChatSettingsView: View {
     #if os(iOS)
     private enum MobileSettingsPage: String, CaseIterable, Identifiable {
         case general = "General"
+        case providers = "Providers"
         case context = "Context"
         case advanced = "Advanced"
         case localModels = "Local Models"
@@ -229,6 +255,7 @@ public struct ChatSettingsView: View {
         var icon: String {
             switch self {
             case .general: return "gear"
+            case .providers: return "key.horizontal"
             case .context: return "text.bubble"
             case .advanced: return "slider.horizontal.3"
             case .localModels: return "cpu"
@@ -239,26 +266,34 @@ public struct ChatSettingsView: View {
     }
 
     private var mobileLayout: some View {
-        List {
-            ForEach(MobileSettingsPage.allCases.filter { !viewModel.isProxyContext || $0 != .localModels }) { page in
+        // Read here and handed to each pushed page: a destination takes its environment
+        // from the navigation stack, which may sit above where the host set the style.
+        let style = style
+        return List {
+            ForEach(MobileSettingsPage.allCases.filter(isPageVisible)) { page in
                 NavigationLink {
-                    mobileSettingsPage(page)
+                    mobileSettingsPage(page, style: style)
                 } label: {
                     Label(page.rawValue, systemImage: page.icon)
                 }
                 .accessibilityIdentifier("settings.\(page.rawValue)Tab")
+                .listRowBackground(style.surface)
             }
             ForEach(viewModel.customTabs) { tab in
                 NavigationLink {
-                    Form { tab.content() }
+                    Form { tab.content().listRowBackground(style.surface) }
+                        .settingsPageBackground(style)
+                        .chatSettingsStyle(style)
                         .navigationTitle(tab.name)
                         .onDisappear { saveMobileSettings() }
                 } label: {
                     Label(tab.name, systemImage: tab.icon)
                 }
                 .accessibilityIdentifier("settings.\(tab.id)Tab")
+                .listRowBackground(style.surface)
             }
         }
+        .settingsPageBackground(style)
         .navigationTitle("Settings")
         .onAppear {
             // Returning from a submenu can appear before its save-on-disappear.
@@ -270,33 +305,49 @@ public struct ChatSettingsView: View {
         .onDisappear { saveMobileSettings() }
     }
 
+    private func isPageVisible(_ page: MobileSettingsPage) -> Bool {
+        switch page {
+        case .localModels: return !viewModel.isProxyContext
+        case .providers: return showsProviders
+        case .general, .context, .advanced, .tools, .voice: return true
+        }
+    }
+
     private func saveMobileSettings() {
         viewModel.saveSettings()
         viewModel.saveToolSettings()
     }
 
-    private func mobileSettingsPage(_ page: MobileSettingsPage) -> some View {
+    private func mobileSettingsPage(_ page: MobileSettingsPage, style: ChatSettingsStyle) -> some View {
         Form {
-            switch page {
-            case .general:
-                mobileModelSections
-                mobileActions
-            case .context:
-                mobileContextSection
-            case .advanced:
-                mobileAdvancedSection
-            case .localModels:
-                mobileLocalModelsSection
-            case .tools:
-                mobileToolsSections
-            case .voice:
-                mobileVoiceSection
+            Group {
+                switch page {
+                case .general:
+                    mobileModelSections
+                    mobileActions
+                case .providers:
+                    mobileProvidersSections
+                case .context:
+                    mobileContextSection
+                case .advanced:
+                    mobileAdvancedSection
+                case .localModels:
+                    mobileLocalModelsSection
+                case .tools:
+                    mobileToolsSections
+                case .voice:
+                    mobileVoiceSection
+                }
             }
+            .listRowBackground(style.surface)
         }
+        .settingsPageBackground(style)
+        .chatSettingsStyle(style)
         .navigationTitle(page.rawValue)
         .onDisappear { saveMobileSettings() }
         .sheet(isPresented: $isEditingSystemMessage) {
             SystemMessageEditor(systemMessage: $viewModel.systemMessage)
+                .chatSettingsStyle(style)
         }
         .sheet(isPresented: $showingOllamaSettings) {
             ollamaSettingsPresentation.makeView()
@@ -308,6 +359,7 @@ public struct ChatSettingsView: View {
     private var mobileLayout: some View {
         Form {
             mobileModelSections
+            mobileProvidersSections
             mobileContextSection
             mobileAdvancedSection
             mobileLocalModelsSection
@@ -330,6 +382,7 @@ public struct ChatSettingsView: View {
         }
         .sheet(isPresented: $isEditingSystemMessage) {
             SystemMessageEditor(systemMessage: $viewModel.systemMessage)
+                .chatSettingsStyle(style)
         }
         .sheet(isPresented: $showingOllamaSettings) {
             ollamaSettingsPresentation.makeView()
@@ -361,13 +414,16 @@ public struct ChatSettingsView: View {
 
             modelCatalogStatus
             if !viewModel.isProxyContext {
-                Text("Available models depend on which providers you have connected. If a provider is missing, add an API key or sign in from Manage Access.")
+                Text("Available models depend on which providers you have connected. If a provider is missing, add an API key or sign in from Providers.")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
         }
+    }
 
-        if viewModel.canManageAccess {
+    @ViewBuilder
+    private var mobileProvidersSections: some View {
+        if showsProviders {
             Section(header: Text("Model Access")) {
                 Text("Models come from connected providers. API keys enable direct API requests, while account sign-in can unlock provider-specific access like Codex.")
                     .font(.caption)
@@ -396,6 +452,13 @@ public struct ChatSettingsView: View {
                     }
                 }
 
+                // Shortcut for the selected model's provider; meaningless for local models.
+                if viewModel.canManageAccess {
+                    Button(viewModel.accessButtonTitle) { viewModel.presentManageAccess() }
+                }
+            }
+
+            Section(header: Text("Codex Helper")) {
                 Text("For OpenAI account-backed Codex models, start the external helper, then pair with one click from its menu or paste its URL/token below.")
                     .font(.caption)
                     .foregroundColor(.secondary)
@@ -412,7 +475,6 @@ public struct ChatSettingsView: View {
                     .textSelection(.enabled)
             }
         }
-
     }
 
     @ViewBuilder
@@ -468,9 +530,6 @@ public struct ChatSettingsView: View {
     @ViewBuilder
     private var mobileActions: some View {
         Button("Save Settings") { viewModel.saveSettings() }
-        if viewModel.canManageAccess {
-            Button(viewModel.accessButtonTitle) { viewModel.presentManageAccess() }
-        }
         Button("Clear messages", role: .destructive) { viewModel.clearMessages() }
 
     }
@@ -698,77 +757,13 @@ public struct ChatSettingsView: View {
                                 .font(.body)
                         }
 
-                        if viewModel.canManageAccess {
-                            Divider()
-
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("Codex Helper")
-                                    .font(.headline)
-                                Text("Run one of these in Terminal before using OpenAI account-backed Codex models, or pair with one click from the helper app's menu:")
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                                Text(viewModel.codexHelperCommand)
-                                    .font(.system(.caption, design: .monospaced))
-                                    .textSelection(.enabled)
-                                pairingStatusRow
-                                TextField("Codex Helper URL", text: $viewModel.codexHelperBaseURLString)
-                                    .textFieldStyle(.roundedBorder)
-                                SecureField("Codex Helper Token", text: $viewModel.codexHelperToken)
-                                    .textFieldStyle(.roundedBorder)
-                                Text("OpenAI account-backed models use the external Codex helper. API-key-backed OpenAI Platform models continue to use the regular API path.")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
+                        if showsProviders {
+                            Text("Available models depend on which providers you have connected. Add an API key or sign in from the Providers tab.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
                         }
                     }
                     .padding(8)
-                }
-
-                if viewModel.canManageAccess {
-                    GroupBox {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Model Access")
-                                .font(.headline)
-
-                            Text("Models appear here when their provider is configured. Add an API key for direct API requests, or sign in with an account for provider-specific access like Codex.")
-                                .font(.body)
-                                .foregroundColor(.secondary)
-
-                            ForEach(viewModel.providerAccessStates) { state in
-                                VStack(alignment: .leading, spacing: 6) {
-                                    HStack(alignment: .firstTextBaseline) {
-                                        Text(state.displayName)
-                                            .font(.headline)
-                                        Spacer()
-                                        Text(state.badgeTitle)
-                                            .font(.caption)
-                                            .foregroundColor(.secondary)
-                                    }
-
-                                    Text(state.statusDescription)
-                                        .font(.subheadline)
-                                        .foregroundColor(.secondary)
-
-                                    if let reason = viewModel.unavailableReason(for: state) {
-                                        Text(reason)
-                                            .font(.caption)
-                                            .foregroundColor(.secondary)
-                                    }
-
-                                    Button(accessActionTitle(for: state)) {
-                                        viewModel.presentManageAccess(for: state.accessDestination)
-                                    }
-                                    .buttonStyle(.bordered)
-                                }
-
-                                if state.service != viewModel.providerAccessStates.last?.service {
-                                    Divider()
-                                }
-                            }
-                        }
-                        .padding(8)
-                    }
-                    .padding(.top, 8)
                 }
             }
 
@@ -960,6 +955,95 @@ public struct ChatSettingsView: View {
         }
     }
 
+    @ViewBuilder
+    private var providersSettingsView: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Providers")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            Divider()
+
+            if showsProviders {
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Model Access")
+                            .font(.headline)
+
+                        Text("Models appear in General when their provider is configured. Add an API key for direct API requests, or sign in with an account for provider-specific access like Codex.")
+                            .font(.body)
+                            .foregroundColor(.secondary)
+
+                        ForEach(viewModel.providerAccessStates) { state in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(alignment: .firstTextBaseline) {
+                                    Text(state.displayName)
+                                        .font(.headline)
+                                    Spacer()
+                                    Text(state.badgeTitle)
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+
+                                Text(state.statusDescription)
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+
+                                if let reason = viewModel.unavailableReason(for: state) {
+                                    Text(reason)
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+
+                                Button(accessActionTitle(for: state)) {
+                                    viewModel.presentManageAccess(for: state.accessDestination)
+                                }
+                                .buttonStyle(.bordered)
+                            }
+
+                            if state.service != viewModel.providerAccessStates.last?.service {
+                                Divider()
+                            }
+                        }
+                    }
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Codex Helper")
+                            .font(.headline)
+                        Text("Run one of these in Terminal before using OpenAI account-backed Codex models, or pair with one click from the helper app's menu:")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                        Text(viewModel.codexHelperCommand)
+                            .font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled)
+                        pairingStatusRow
+                        TextField("Codex Helper URL", text: $viewModel.codexHelperBaseURLString)
+                            .textFieldStyle(.roundedBorder)
+                        SecureField("Codex Helper Token", text: $viewModel.codexHelperToken)
+                            .textFieldStyle(.roundedBorder)
+                        if let tokenError = viewModel.codexHelperTokenSaveError {
+                            Text(tokenError)
+                                .font(.caption)
+                                .foregroundColor(.red)
+                        }
+                        Text("OpenAI account-backed models use the external Codex helper. API-key-backed OpenAI Platform models continue to use the regular API path.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                Text("Models are provided by the Botsworth server. No personal provider API key is required.")
+                    .foregroundColor(.secondary)
+            }
+        }
+    }
+
     private var contextSettingsView: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("Context & Memory")
@@ -984,9 +1068,9 @@ public struct ChatSettingsView: View {
                             .padding(10)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(
-                                RoundedRectangle(cornerRadius: 8)
+                                RoundedRectangle(cornerRadius: style.resolvedCardRadius)
                                 #if os(macOS)
-                                    .fill(colorScheme == .dark ? Color(.textBackgroundColor) : Color(.controlBackgroundColor))
+                                    .fill(style.resolvedPreviewSurface(colorScheme))
                                 #endif
                             )
                     }
@@ -1199,9 +1283,9 @@ public struct ChatSettingsView: View {
                     .frame(maxWidth: 300, alignment: .leading)
                     .padding()
                     .background(
-                        RoundedRectangle(cornerRadius: 8)
+                        RoundedRectangle(cornerRadius: style.resolvedCardRadius)
                         #if os(macOS)
-                            .fill(colorScheme == .dark ? Color(.controlBackgroundColor) : Color.white)
+                            .fill(style.resolvedButtonSurface(colorScheme))
                         #endif
                             .shadow(color: .black.opacity(0.1), radius: 1, x: 0, y: 1)
                     )
@@ -1314,6 +1398,7 @@ private extension View {
 struct SystemMessageEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.chatSettingsStyle) private var style
     @Binding var systemMessage: String
     @State private var editedMessage: String = ""
 
@@ -1341,12 +1426,12 @@ struct SystemMessageEditor: View {
                 .font(.body)
                 .padding(8)
                 .background(
-                    RoundedRectangle(cornerRadius: 8)
+                    RoundedRectangle(cornerRadius: style.resolvedCardRadius)
                         .strokeBorder(Color.gray.opacity(0.3), lineWidth: 1)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(Color.blue.opacity(0.5), lineWidth: editedMessage != systemMessage ? 2 : 0)
+                    RoundedRectangle(cornerRadius: style.resolvedCardRadius)
+                        .stroke(style.resolvedIconTint.opacity(0.5), lineWidth: editedMessage != systemMessage ? 2 : 0)
                 )
                 .frame(minHeight: 250)
 
@@ -1392,7 +1477,7 @@ struct SystemMessageEditor: View {
         .padding(24)
         .frame(minWidth: 600, minHeight: 400)
         #if os(macOS)
-        .background(colorScheme == .dark ? Color(.windowBackgroundColor) : Color(.textBackgroundColor))
+        .background(style.resolvedDetailBackground(colorScheme))
         #endif
         .onAppear {
             editedMessage = systemMessage
@@ -1901,6 +1986,11 @@ extension ChatSettingsView {
                         .padding(.vertical, 8)
                 }
 
+                #if os(macOS)
+                // Subagents the paired LangTools Helper runs on langtools-agent workers.
+                WorkerSubagentsSettingsBox()
+                #endif
+
                 // Rich Content Cards toggle (independent of tools master switch)
                 GroupBox {
                     VStack(alignment: .leading, spacing: 12) {
@@ -2022,7 +2112,7 @@ extension ChatSettingsView {
     ) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon)
-                .foregroundColor(.blue)
+                .foregroundColor(style.resolvedIconTint)
                 .frame(width: 24, height: 24)
 
             VStack(alignment: .leading, spacing: 4) {
