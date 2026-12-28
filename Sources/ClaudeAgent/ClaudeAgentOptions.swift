@@ -25,7 +25,7 @@ public struct ClaudeAgentPermissionMode: RawRepresentable, Hashable, Codable, Se
 
     public var description: String { rawValue }
 
-    /// Ask for permission through `permissionPromptTool`, or deny when there is none.
+    /// Ask the client's `permissionHandler`, or `permissionPromptTool`, and deny when there is neither.
     public static let `default`: ClaudeAgentPermissionMode = "default"
     /// Allow file edits without asking.
     public static let acceptEdits: ClaudeAgentPermissionMode = "acceptEdits"

@@ -58,17 +58,22 @@ public struct ClaudeAgentBackend: AgentBackend {
     /// Options for every run, such as `permissionMode`, `maxTurns` or `maxBudgetUSD`. The spec
     /// supplies the model, instructions, tools and schema.
     public var options: ClaudeAgentOptions
+    /// Decides tool calls that need permission, such as a `Bash` command the spec's `tools`
+    /// don't allow. Nil leaves them to `options.permissionMode`. See `ClaudeAgentClient`.
+    public var permissionHandler: ClaudeAgentPermissionHandler?
 
     public init(
         executableURL: URL? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         workingDirectory: URL? = nil,
-        options: ClaudeAgentOptions = ClaudeAgentOptions()
+        options: ClaudeAgentOptions = ClaudeAgentOptions(),
+        permissionHandler: ClaudeAgentPermissionHandler? = nil
     ) {
         self.executableURL = executableURL
         self.environment = environment
         self.workingDirectory = workingDirectory
         self.options = options
+        self.permissionHandler = permissionHandler
     }
 
     public func validate(_ spec: AgentSpec, context: AgentBackendContext) throws {
@@ -140,7 +145,7 @@ public struct ClaudeAgentBackend: AgentBackend {
         guard let executable = executableURL ?? ClaudeAgentClient.locateExecutable(path: environment["PATH"]) else {
             throw ClaudeAgentError.executableNotFound
         }
-        return ClaudeAgentClient(executableURL: executable, environment: childEnvironment, workingDirectory: workingDirectory)
+        return ClaudeAgentClient(executableURL: executable, environment: childEnvironment, workingDirectory: workingDirectory, permissionHandler: permissionHandler)
     }
 
     func runOptions(for spec: AgentSpec) throws -> ClaudeAgentOptions {

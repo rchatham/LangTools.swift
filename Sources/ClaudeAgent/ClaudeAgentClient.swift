@@ -22,6 +22,11 @@ public struct ClaudeAgentClient: Sendable {
     /// How long a cancelled or timed-out run gets to exit after SIGINT before SIGTERM.
     public var terminationGracePeriod: TimeInterval
     public var maximumLineBytes: Int
+    /// Decides tool calls that need permission. When set, each run starts a local MCP server
+    /// for the CLI's `--permission-prompt-tool` and stops it when the run ends. This replaces
+    /// `ClaudeAgentOptions.permissionPromptTool`. Nil leaves prompts to the permission mode,
+    /// which denies them in the default mode.
+    public var permissionHandler: ClaudeAgentPermissionHandler?
 
     public init(
         executableURL: URL,
@@ -29,7 +34,8 @@ public struct ClaudeAgentClient: Sendable {
         workingDirectory: URL? = nil,
         timeout: TimeInterval? = nil,
         terminationGracePeriod: TimeInterval = 2,
-        maximumLineBytes: Int = ClaudeAgentStreamParser.defaultMaximumLineBytes
+        maximumLineBytes: Int = ClaudeAgentStreamParser.defaultMaximumLineBytes,
+        permissionHandler: ClaudeAgentPermissionHandler? = nil
     ) {
         self.executableURL = executableURL
         self.environment = environment
@@ -37,16 +43,18 @@ public struct ClaudeAgentClient: Sendable {
         self.timeout = timeout
         self.terminationGracePeriod = terminationGracePeriod
         self.maximumLineBytes = maximumLineBytes
+        self.permissionHandler = permissionHandler
     }
 
     /// A client for the first `claude` on the parent's PATH.
     public init(
         environment: [String: String] = ClaudeAgentEnvironment.make(parent: ProcessInfo.processInfo.environment),
         workingDirectory: URL? = nil,
-        timeout: TimeInterval? = nil
+        timeout: TimeInterval? = nil,
+        permissionHandler: ClaudeAgentPermissionHandler? = nil
     ) throws {
         guard let url = Self.locateExecutable(path: environment["PATH"]) else { throw ClaudeAgentError.executableNotFound }
-        self.init(executableURL: url, environment: environment, workingDirectory: workingDirectory, timeout: timeout)
+        self.init(executableURL: url, environment: environment, workingDirectory: workingDirectory, timeout: timeout, permissionHandler: permissionHandler)
     }
 
     /// The first executable file named `name` in a colon-separated `path`.
@@ -74,9 +82,17 @@ public struct ClaudeAgentClient: Sendable {
             }
             _ = Self.ignoreBrokenPipe
 
+            let permissions: PermissionSetup?
+            do {
+                permissions = try permissionHandler.map { try PermissionSetup(handler: $0) }
+            } catch {
+                continuation.finish(throwing: error)
+                return
+            }
+
             let process = Process()
             process.executableURL = executableURL
-            process.arguments = options.arguments
+            process.arguments = permissions?.arguments(for: options) ?? options.arguments
             process.environment = environment
             if let workingDirectory { process.currentDirectoryURL = workingDirectory }
             let stdinPipe = Pipe(), stdoutPipe = Pipe(), stderrPipe = Pipe()
@@ -101,6 +117,7 @@ public struct ClaudeAgentClient: Sendable {
             do {
                 try process.run()
             } catch {
+                permissions?.tearDown()
                 continuation.finish(throwing: error)
                 return
             }
@@ -156,6 +173,7 @@ public struct ClaudeAgentClient: Sendable {
                     stop()
                 }
                 process.waitUntilExit()
+                permissions?.tearDown()
                 // Give stderr a moment to drain so a failure can say why. A child process the
                 // CLI started may hold the pipe open, so this doesn't wait for it forever.
                 _ = stderrDrained.wait(timeout: .now() + 1)
@@ -205,6 +223,50 @@ public struct ClaudeAgentRun: Equatable, Sendable {
         self.assistantText = assistantText
         self.result = result
         self.events = events
+    }
+}
+
+/// The local permission server for one run and the MCP config file that points the CLI at it.
+private struct PermissionSetup {
+    let server: ClaudeAgentPermissionServer
+    let directory: URL
+    let configURL: URL
+
+    init(handler: @escaping ClaudeAgentPermissionHandler) throws {
+        let server = try ClaudeAgentPermissionServer(handler: handler)
+        // The config holds the server's token, so only this user can read it.
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("claude-agent-\(UUID().uuidString)", isDirectory: true)
+        let configURL = directory.appendingPathComponent("permissions-mcp.json")
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: NSNumber(value: Int16(0o700))])
+            guard FileManager.default.createFile(atPath: configURL.path, contents: server.mcpConfig(), attributes: [.posixPermissions: NSNumber(value: Int16(0o600))]) else {
+                throw ClaudeAgentError.permissionServerFailed("couldn't write the MCP config")
+            }
+        } catch {
+            server.stop()
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
+        self.server = server
+        self.directory = directory
+        self.configURL = configURL
+    }
+
+    /// The run's arguments with this server's MCP config added after any of the caller's,
+    /// and its tool as the permission prompt tool.
+    func arguments(for options: ClaudeAgentOptions) -> [String] {
+        var options = options
+        let callerConfig = options.mcpConfigPath
+        options.mcpConfigPath = nil
+        options.permissionPromptTool = nil
+        return options.arguments
+            + ["--mcp-config"] + [callerConfig, configURL.path].compactMap { $0 }
+            + ["--permission-prompt-tool", ClaudeAgentPermissionServer.promptToolName]
+    }
+
+    func tearDown() {
+        server.stop()
+        try? FileManager.default.removeItem(at: directory)
     }
 }
 
