@@ -82,9 +82,12 @@ final class LangToolsAppUITests: XCTestCase {
         dismissSystemPermissionAlertIfPresent()
 
         XCTAssertTrue(app.buttons["chat.history"].waitForExistence(timeout: 15))
-        // The trailing navigation bar button opens Settings.
-        let bar = app.navigationBars.firstMatch
-        bar.buttons.element(boundBy: bar.buttons.count - 1).tap()
+        // Settings is the trailing bar button that isn't History, which
+        // shares the trailing side.
+        let settings = app.navigationBars.firstMatch.buttons
+            .matching(NSPredicate(format: "identifier != %@", "chat.history")).allElementsBoundByIndex.last
+        XCTAssertNotNil(settings, "Settings is in the navigation bar")
+        settings?.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
         // Settings lists its sections as rows; History holds the retention picker.
         let historyRow = app.buttons["History"].firstMatch
