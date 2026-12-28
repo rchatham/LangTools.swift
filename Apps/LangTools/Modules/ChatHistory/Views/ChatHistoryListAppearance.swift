@@ -30,17 +30,30 @@ public struct ChatHistoryListAppearance: Equatable, Sendable {
     public var badgeBackground: Color?
     /// The badge's corners. A radius of at least half the badge's height draws a capsule.
     public var badgeCornerRadius: CGFloat?
+    /// Behind the selected row of a `.stack` list, such as a sheet that marks the open
+    /// conversation. A `.sidebar` list keeps the system's selection highlight.
+    public var selectedRowBackground: Color?
+    /// A row's title.
+    public var titleForeground: Color?
+    /// A row's preview and time.
+    public var secondaryForeground: Color?
 
     public init(
         rowBackground: Color? = nil,
         badgeForeground: Color? = nil,
         badgeBackground: Color? = nil,
-        badgeCornerRadius: CGFloat? = nil
+        badgeCornerRadius: CGFloat? = nil,
+        selectedRowBackground: Color? = nil,
+        titleForeground: Color? = nil,
+        secondaryForeground: Color? = nil
     ) {
         self.rowBackground = rowBackground
         self.badgeForeground = badgeForeground
         self.badgeBackground = badgeBackground
         self.badgeCornerRadius = badgeCornerRadius
+        self.selectedRowBackground = selectedRowBackground
+        self.titleForeground = titleForeground
+        self.secondaryForeground = secondaryForeground
     }
 
     /// The list's own look.
@@ -60,6 +73,18 @@ extension ChatHistoryListAppearance {
     var resolvedBadgeBackground: Color { badgeBackground ?? Color.secondary.opacity(0.2) }
 
     var resolvedBadgeCornerRadius: CGFloat { badgeCornerRadius ?? 4 }
+
+    var resolvedTitleForeground: AnyShapeStyle {
+        titleForeground.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.foreground)
+    }
+
+    var resolvedSecondaryForeground: Color { secondaryForeground ?? .secondary }
+
+    /// The background for one row of a list drawn in `style`.
+    func rowBackground(isSelected: Bool, style: ChatHistoryListStyle) -> Color? {
+        if isSelected, style == .stack, let selectedRowBackground { return selectedRowBackground }
+        return rowBackground
+    }
 }
 
 // MARK: - Environment
