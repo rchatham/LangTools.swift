@@ -134,6 +134,41 @@ final class ClaudeAgentClientTests: XCTestCase {
         }
     }
 
+    func testAPermissionHandlerPointsTheCLIAtALocalServer() async throws {
+        var client = try fakeCLI("""
+        for arg in "$@"; do
+          case "$arg" in *permissions-mcp.json) cp "$arg" "$DIR/mcp.json" ;; esac
+        done
+        """ + "\n" + FakeClaudeCLI.recordingBody)
+        client.permissionHandler = { _ in .allow }
+        let options = ClaudeAgentOptions(permissionPromptTool: "mcp__other__approve", mcpConfigPath: "/tmp/mine.json")
+        _ = try await client.perform(prompt: "Go", options: options)
+
+        let args = try read("args.txt").split(separator: "\n").map(String.init)
+        XCTAssertEqual(Array(args.suffix(2)), ["--permission-prompt-tool", ClaudeAgentPermissionServer.promptToolName])
+        XCTAssertEqual(args.filter { $0 == "--mcp-config" }.count, 1)
+        XCTAssertEqual(args.filter { $0 == "--permission-prompt-tool" }.count, 1)
+        XCTAssertFalse(args.contains("mcp__other__approve"))
+        let configFlag = try XCTUnwrap(args.firstIndex(of: "--mcp-config"))
+        XCTAssertEqual(args[configFlag + 1], "/tmp/mine.json")
+        let configPath = args[configFlag + 2]
+        XCTAssertTrue(configPath.hasSuffix("permissions-mcp.json"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: configPath), "The config is removed after the run")
+
+        let config = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: directory.appendingPathComponent("mcp.json"))) as? [String: Any])
+        let entry = try XCTUnwrap((config["mcpServers"] as? [String: Any])?[ClaudeAgentPermissionServer.serverName] as? [String: Any])
+        XCTAssertEqual(entry["type"] as? String, "http")
+        XCTAssertTrue((entry["url"] as? String ?? "").hasPrefix("http://127.0.0.1:"))
+        XCTAssertTrue(((entry["headers"] as? [String: String])?["Authorization"] ?? "").hasPrefix("Bearer "))
+    }
+
+    func testWithoutAHandlerTheArgumentsAreUnchanged() async throws {
+        let client = try fakeCLI()
+        let options = ClaudeAgentOptions(permissionPromptTool: "mcp__other__approve")
+        _ = try await client.perform(prompt: "Go", options: options)
+        XCTAssertEqual(try read("args.txt").split(separator: "\n").map(String.init), options.arguments)
+    }
+
     func testFindsTheExecutableOnPath() throws {
         _ = try fakeCLI("true")
         XCTAssertEqual(ClaudeAgentClient.locateExecutable(path: "/nonexistent:\(directory.path)")?.path,

@@ -162,6 +162,16 @@ final class ClaudeAgentBackendTests: XCTestCase {
         XCTAssertEqual(result.error, ClaudeAgentError.processFailed(status: 0, stderr: "").errorDescription)
     }
 
+    func testPermissionHandlerReachesTheCLI() async throws {
+        var backend = try backend(lines: [Line.initLine, Line.successLine])
+        backend.permissionHandler = { _ in .deny(message: "No.") }
+        let result = await runner(backend).run(spec())
+        XCTAssertEqual(result.status, .completed, result.error ?? "")
+        let args = try read("args.txt").split(separator: "\n").map(String.init)
+        XCTAssertEqual(Array(args.suffix(2)), ["--permission-prompt-tool", ClaudeAgentPermissionServer.promptToolName])
+        XCTAssertTrue(args.contains("--mcp-config"))
+    }
+
     func testBuiltInBackendsIncludeClaudeAgent() {
         XCTAssertEqual(AgentBackendRegistry.builtIn.ids, [.claudeAgent, .langTools])
         XCTAssertNotNil(AgentBackendRegistry.builtIn.backend(for: "claude-agent"))

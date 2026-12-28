@@ -25,6 +25,8 @@ public enum ClaudeAgentError: Error, Equatable, LocalizedError {
     /// The run ended with an error result, such as `error_max_turns`. Holds the result's
     /// subtype and its error messages.
     case runFailed(subtype: String, errors: [String])
+    /// The local server that answers permission prompts couldn't start. Holds why.
+    case permissionServerFailed(String)
 
     public var errorDescription: String? {
         switch self {
@@ -44,6 +46,8 @@ public enum ClaudeAgentError: Error, Equatable, LocalizedError {
             return "The CLI stopped without sending a result."
         case .runFailed(let subtype, let errors):
             return errors.isEmpty ? "The run stopped with \(subtype)." : errors.joined(separator: "\n")
+        case .permissionServerFailed(let reason):
+            return "The local server for permission prompts couldn't start: \(reason)"
         }
     }
 }
