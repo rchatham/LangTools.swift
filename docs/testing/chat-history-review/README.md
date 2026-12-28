@@ -14,7 +14,7 @@ sample conversations in memory, so no real store, account or network is involved
 | `launch-new-chat-light.png`, `-dark.png` | The app opens on a new chat, with History at the top left. | `testOpensOnNewChatAndBrowsesHistory` |
 | `history-sheet-light.png`, `-dark.png` | History opens as a sheet over the chat. | same |
 | `opened-from-history-light.png`, `-dark.png` | Picking a conversation closes the sheet and opens it. | same |
-| `settings-history-light.png` | The History section of Settings, with the retention picker. | `testHistorySettingsShowRetention` |
+| `settings-history-light.png` | Settings → History, with the retention picker. | `testHistorySettingsShowRetention` |
 
 ## Regenerating
 
@@ -29,6 +29,16 @@ xcodebuild test -workspace LangTools.xcworkspace -scheme LangToolsAppUITests \
 xcrun xcresulttool export attachments --path /tmp/LangToolsHistory.xcresult --output-path /tmp/LangToolsHistory
 ```
 
-The export holds the named screenshots and Xcode's screen recording of each test. Copy them over
-the files here, so old captures are replaced. For the dark set, run
-`xcrun simctl ui <udid> appearance dark` first. iPad and macOS layouts are not captured.
+The export holds the named screenshots. Copy them over the files here, so old captures are
+replaced. For the dark set, run `xcrun simctl ui <udid> appearance dark` first. iPad and macOS
+layouts are not captured.
+
+Xcode keeps a screen recording only for some tests, so the video comes from the simulator. Run
+`xcrun simctl io <udid> recordVideo --codec h264 --force history.mp4` while
+`testOpensOnNewChatAndBrowsesHistory` runs alone, stop it with Ctrl-C, then cut from the app's
+first frame (about 10 s in, after install and launch):
+
+```bash
+ffmpeg -i history.mp4 -ss 10 -t 17.5 -vf "fps=20,scale=390:-2" -c:v libx264 -crf 30 -pix_fmt yuv420p -an launch-and-history.mp4
+ffmpeg -i history.mp4 -ss 10 -t 17.5 -vf "fps=10,scale=300:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer" launch-and-history.gif
+```
