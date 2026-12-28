@@ -362,14 +362,15 @@ struct ChatContainerView: View {
 
     #if os(iOS)
     /// iPhone: the chat is the first screen. History opens as a sheet,
-    /// where picking a conversation or starting a new one closes it.
+    /// where picking a conversation or starting a new one closes it. Its
+    /// button sits on the trailing side, next to ChatView's settings button.
     private var stackLayout: some View {
         NavigationStack {
             let session = currentSession
             chatView(for: session)
                 .id(session.conversationID)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItem(placement: .topBarTrailing) {
                         Button { showingHistory = true } label: {
                             Label("History", systemImage: "clock.arrow.circlepath")
                         }
