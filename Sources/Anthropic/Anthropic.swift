@@ -192,6 +192,10 @@ public extension Anthropic {
         public static let claude52Fable = Model(modelID: .claude52Fable)
         public static let claude52Mythos = Model(modelID: .claude52Mythos)
 
+        // MARK: - Claude 5.6 Generation (2026) - Active
+        public static let claude56Opus = Model(modelID: .claude56Opus)
+        public static let claude56Sonnet = Model(modelID: .claude56Sonnet)
+
         // MARK: - Retired Models (kept for Codable round-trip compatibility only — will return API errors)
         // Note: Swift has no @available(*, retired) for members. @available(*, deprecated) is used
         // here as the strongest compile-time signal available; single-string Codable decoding is
@@ -248,6 +252,8 @@ public extension Anthropic {
             case claude55Haiku = "claude-haiku-5-5"
             case claude52Fable = "claude-fable-5-2"
             case claude52Mythos = "claude-mythos-5-2"
+            case claude56Opus = "claude-opus-5-6"
+            case claude56Sonnet = "claude-sonnet-5-6"
             case claude41Opus_latest = "claude-opus-4-1-latest"
             case claude41Opus_20250805 = "claude-opus-4-1-20250805"
             case claude4Opus_20250514 = "claude-opus-4-20250514"
@@ -288,6 +294,7 @@ extension Anthropic.Model {
             .claude51Fable, .claude51Mythos,
             .claude55Opus, .claude55Sonnet, .claude55Haiku,
             .claude52Fable, .claude52Mythos,
+            .claude56Opus, .claude56Sonnet,
         ]
     }
 
@@ -337,6 +344,7 @@ extension Anthropic.Model {
             .claude51Fable, .claude51Mythos,
             .claude55Opus, .claude55Sonnet, .claude55Haiku,
             .claude52Fable, .claude52Mythos,
+            .claude56Opus, .claude56Sonnet,
         ]
     }
 
