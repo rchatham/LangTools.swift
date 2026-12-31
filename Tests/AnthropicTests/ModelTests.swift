@@ -113,6 +113,8 @@ final class ModelTests: XCTestCase {
             ("claude-haiku-5-5", .claude55Haiku),
             ("claude-fable-5-2", .claude52Fable),
             ("claude-mythos-5-2", .claude52Mythos),
+            ("claude-opus-5-6", .claude56Opus),
+            ("claude-sonnet-5-6", .claude56Sonnet),
         ]
         for (id, model) in latest {
             XCTAssertEqual(model.rawValue, id)

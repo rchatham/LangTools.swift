@@ -13,10 +13,16 @@ Swift interface for Anthropic's Claude models, part of the LangTools framework.
 ## Available Models
 
 ```swift
-// Claude 5.5 - Latest Generation (2026)
+// Claude 5.6 - Latest Generation (2026)
+.claude56Opus               // "claude-opus-5-6"
+.claude56Sonnet             // "claude-sonnet-5-6"
+
+// Claude 5.5 / 5.2 - Active (2026)
 .claude55Opus               // "claude-opus-5-5"
 .claude55Sonnet             // "claude-sonnet-5-5"
 .claude55Haiku              // "claude-haiku-5-5"
+.claude52Fable              // "claude-fable-5-2"
+.claude52Mythos             // "claude-mythos-5-2"
 
 // Claude 5.1 / 5 - Active (2026)
 .claude51Fable              // "claude-fable-5-1"
@@ -239,6 +245,25 @@ let request = Anthropic.MessageRequest(
         user_id: "user123"
     )
 )
+```
+
+### Thinking Blocks and Stop Reasons
+
+Extended thinking is always on for `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-fable-5-2` and `claude-mythos-5-2`, so their responses carry `thinking` (and sometimes `redacted_thinking`) content blocks ahead of the text.
+
+- Thinking blocks decode as `.thinking` / `.redactedThinking` and are never returned by the text accessors (`content.string`, `content.text`, `delta.text`).
+- When a tool is called, the assistant turn is sent back with its thinking blocks and signatures unmodified, as Anthropic requires.
+- A block type the SDK does not model decodes as `.unknown(JSON)` and re-encodes unchanged.
+- These models reject a non-default `temperature`, `top_p` or `top_k`, a `tool_choice` of `.any` or `.tool`, and a conversation that ends with an assistant message. Leave those unset.
+- Thinking counts toward `max_tokens` (default 4096); raise it if replies are cut off with a `max_tokens` stop reason.
+
+```swift
+let response = try await anthropic.perform(request: request)
+if response.isRefusal {
+    // stop_reason == .refusal: the model declined; content may be empty or partial.
+}
+// Other stop reasons: .end_turn, .max_tokens, .stop_sequence, .tool_use, .pause_turn,
+// and .unknown(String) for one this SDK does not know yet.
 ```
 
 ## Error Handling

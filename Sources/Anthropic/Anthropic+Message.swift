@@ -20,6 +20,23 @@ extension Anthropic {
             return content.tool_selection
         }
 
+        /// The assistant turn sent back ahead of tool results. A turn that carries thinking
+        /// blocks is replayed whole, minus tool calls that have no result: Anthropic requires
+        /// each `thinking` block and its `signature` to come back unmodified and in place.
+        public func toolReplayMessage(for tool_selection: [Content.ContentType.ToolUse]) -> Anthropic.Message {
+            guard case .array(let blocks) = content, blocks.contains(where: { $0.isThinking }) else {
+                return .init(tool_selection: tool_selection)
+            }
+            let answered = Set(tool_selection.compactMap(\.id))
+            return .init(role: .assistant, content: .array(blocks.filter { block in
+                switch block {
+                case .toolUse(let toolUse): return toolUse.id.map(answered.contains) ?? false
+                case .text(let text): return !text.text.isEmpty  // Anthropic rejects empty text blocks.
+                default: return true
+                }
+            }))
+        }
+
         public init(role: Role, content: String) {
             self.role = role
             self.content = Content.string(content)
@@ -74,7 +91,10 @@ extension Anthropic {
         }
 
         public init(_ content: any LangToolsContent) {
-            if let string = content.string {
+            if let native = content as? Content {
+                // Keep native blocks (tool use, thinking) that have no generic counterpart.
+                self = native
+            } else if let string = content.string {
                 self = .string(string)
             } else if let array = content.array {
                 self = .array(array.compactMap { try? ContentType($0) })
@@ -118,9 +138,17 @@ extension Anthropic {
             case image(ImageContent)
             case toolUse(ToolUse)
             case toolResult(ToolResult)
+            /// The model's reasoning. Send it back unmodified when replaying the turn.
+            case thinking(ThinkingContent)
+            /// Reasoning withheld by safety systems, as an opaque payload to send back unmodified.
+            case redactedThinking(RedactedThinkingContent)
+            /// A block type this SDK does not model. Its JSON is kept and re-encoded unchanged.
+            case unknown(JSON)
 
             public init(_ contentType: any LangToolsContentType) throws {
-                if let text = contentType.textContentType {
+                if let native = contentType as? ContentType {
+                    self = native
+                } else if let text = contentType.textContentType {
                     self = .text(try .init(text))
                 } else if let toolResult = contentType.toolResultContentType {
                     self = .toolResult(ToolResult(
@@ -148,6 +176,9 @@ extension Anthropic {
                 case .image(let img): return "image: \(img.source.media_type?.rawValue ?? img.source.url ?? "unknown")"
                 case .toolUse(let toolUse): return "tool use: \(toolUse.name ?? "missing name")"
                 case .toolResult(let toolResult): return "tool result: \(toolResult.content.description)"
+                case .thinking: return "thinking"
+                case .redactedThinking: return "redacted thinking"
+                case .unknown: return "unknown: \(type)"
                 }
             }
 
@@ -157,6 +188,9 @@ extension Anthropic {
                 case .text(let txt): return txt.type
                 case .toolUse(let tool): return tool.type
                 case .toolResult(let result): return result.type
+                case .thinking(let thinking): return thinking.type
+                case .redactedThinking(let redacted): return redacted.type
+                case .unknown(let json): return json.objectValue?["type"]?.stringValue ?? "unknown"
                 }
             }
 
@@ -167,6 +201,12 @@ extension Anthropic {
             var imageContent: ImageContent? { if case .image(let img) = self { return img } else { return nil }}
             var toolUse: ToolUse? { if case .toolUse(let toolUse) = self { return toolUse } else { return nil }}
             var toolResult: ToolResult? { if case .toolResult(let toolResult) = self { return toolResult } else { return nil }}
+            var isThinking: Bool {
+                switch self {
+                case .thinking, .redactedThinking: return true
+                default: return false
+                }
+            }
 
             public init(from decoder: Decoder) throws {
                 let container = try decoder.container(keyedBy: TypeCodingKeys.self)
@@ -180,12 +220,14 @@ extension Anthropic {
                     self = .toolUse(try ToolUse(from: decoder))
                 case ToolResult.contentType:
                     self = .toolResult(try ToolResult(from: decoder))
+                case ThinkingContent.contentType:
+                    self = .thinking(try ThinkingContent(from: decoder))
+                case RedactedThinkingContent.contentType:
+                    self = .redactedThinking(try RedactedThinkingContent(from: decoder))
                 default:
-                    throw DecodingError.dataCorruptedError(
-                        forKey: .type,
-                        in: container,
-                        debugDescription: "Unknown content type: \(type)"
-                    )
+                    // Never guess at a shape: one unmodelled block must not make the whole
+                    // response undecodable, and must not be mistaken for text either.
+                    self = .unknown(try JSON(from: decoder))
                 }
             }
 
@@ -200,6 +242,42 @@ extension Anthropic {
                 case .image(let img): try container.encode(img)
                 case .toolUse(let toolUse): try container.encode(toolUse)
                 case .toolResult(let toolResult): try container.encode(toolResult)
+                case .thinking(let thinking): try container.encode(thinking)
+                case .redactedThinking(let redacted): try container.encode(redacted)
+                case .unknown(let json): try container.encode(json)
+                }
+            }
+
+            public struct ThinkingContent: Codable, Equatable {
+                static let contentType = "thinking"
+
+                public let type: String = contentType
+                public let thinking: String
+                /// Verifies the block when it is sent back. Absent only while a stream is in flight.
+                public let signature: String?
+
+                public init(thinking: String, signature: String?) {
+                    self.thinking = thinking
+                    self.signature = signature
+                }
+
+                enum CodingKeys: String, CodingKey {
+                    case type, thinking, signature
+                }
+            }
+
+            public struct RedactedThinkingContent: Codable, Equatable {
+                static let contentType = "redacted_thinking"
+
+                public let type: String = contentType
+                public let data: String
+
+                public init(data: String) {
+                    self.data = data
+                }
+
+                enum CodingKeys: String, CodingKey {
+                    case type, data
                 }
             }
 

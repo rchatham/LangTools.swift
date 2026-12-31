@@ -189,6 +189,16 @@ extension Anthropic {
         public let type: ResponseType
         public let messageInfo: MessageResponseInfo?
         public let stream: StreamResponseInfo?
+        /// While combining a stream: where each stream block index sits in the accumulated
+        /// content array. The two differ whenever a block is not modelled. Not encoded.
+        var streamBlockPositions: [Int: Int] = [:]
+
+        /// `true` when the model declined to respond (`stop_reason` of `refusal`), for a
+        /// complete response, a combined stream, or the stream event that reports it.
+        /// The content may be empty or partial; show the user a notice rather than a blank reply.
+        public var isRefusal: Bool {
+            messageInfo?.stop_reason == .refusal || stream?.delta?.stop_reason == .refusal
+        }
         public var usage: Usage { return Usage(input_tokens: messageInfo?.usage.input_tokens, output_tokens: stream?.usage?.output_tokens ?? messageInfo?.usage.output_tokens ?? 0) }
 
         init() {
@@ -205,7 +215,49 @@ extension Anthropic {
 
         public enum ResponseType: String, Codable { case empty, message, message_start, message_delta, message_stop, content_block_start, content_block_delta, content_block_stop, ping }
 
-        public enum StopReason: String, Codable { case end_turn, max_tokens, stop_sequence, tool_use }
+        /// Why the model stopped. A reason this SDK does not know decodes as `.unknown`
+        /// instead of failing the whole response.
+        public enum StopReason: RawRepresentable, Codable, Hashable {
+            case end_turn, max_tokens, stop_sequence, tool_use
+            /// A long-running turn was paused; send the response back to let the model continue.
+            case pause_turn
+            /// The model declined to respond. See `MessageResponse.isRefusal`.
+            case refusal
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "end_turn": self = .end_turn
+                case "max_tokens": self = .max_tokens
+                case "stop_sequence": self = .stop_sequence
+                case "tool_use": self = .tool_use
+                case "pause_turn": self = .pause_turn
+                case "refusal": self = .refusal
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .end_turn: return "end_turn"
+                case .max_tokens: return "max_tokens"
+                case .stop_sequence: return "stop_sequence"
+                case .tool_use: return "tool_use"
+                case .pause_turn: return "pause_turn"
+                case .refusal: return "refusal"
+                case .unknown(let value): return value
+                }
+            }
+
+            public init(from decoder: Decoder) throws {
+                self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+            }
+
+            public func encode(to encoder: Encoder) throws {
+                var container = encoder.singleValueContainer()
+                try container.encode(rawValue)
+            }
+        }
 
         public struct Usage: Codable {
             public let input_tokens: Int?
@@ -326,6 +378,12 @@ extension Anthropic.MessageResponse: LangToolsStreamableResponse {
 //        public let input: [String:String]?
         public let partial_json: String?
 
+        // Thinking: `thinking` and `signature` arrive as `thinking_delta` / `signature_delta`;
+        // `data` is the payload of a `redacted_thinking` block. None of it is user-visible text.
+        public let thinking: String?
+        public let signature: String?
+        public let data: String?
+
         public let stop_reason: StopReason?
         public let stop_sequence: String?
     }
@@ -335,26 +393,65 @@ extension Anthropic.MessageResponse: LangToolsStreamableResponse {
     public func combining(with next: Anthropic.MessageResponse) -> Anthropic.MessageResponse {
         guard type != .empty else { return next }
         guard let message = messageInfo, case .array(var array) = message.content else { return self }
-        // combine message content based on index
+        var positions = streamBlockPositions
+        // Blocks are tracked by stream index, not array position: a block that is not kept
+        // (an unmodelled type) would otherwise shift every later block's deltas onto the
+        // wrong element or past the end of the array.
         if let index = next.stream?.index, let delta = next.stream?.delta {
-            if index < array.count {
-                if let partial_text = delta.text, case .text(let text) = array[index] {
-                    array[index] = .text(.init(text: text.text + partial_text))
+            if next.type == .content_block_start {
+                if let block = Self.startingBlock(for: delta) {
+                    positions[index] = array.count
+                    array.append(block)
+                } else {
+                    positions[index] = Self.unmodelledBlock  // Its deltas are ignored.
                 }
-                if let partial_json = delta.partial_json, case .toolUse(let toolUse) = array[index] {
-                    array[index] = .toolUse(.init(id: toolUse.id, name: toolUse.name, input: toolUse.input + partial_json))
+            } else if let position = positions[index] ?? (index < array.count ? index : nil), array.indices.contains(position) {
+                switch array[position] {
+                case .text(let text):
+                    if let partial_text = delta.text {
+                        array[position] = .text(.init(text: text.text + partial_text))
+                    }
+                case .toolUse(let toolUse):
+                    if let partial_json = delta.partial_json {
+                        array[position] = .toolUse(.init(id: toolUse.id, name: toolUse.name, input: toolUse.input + partial_json))
+                    }
+                case .thinking(let thinking):
+                    if delta.thinking != nil || delta.signature != nil {
+                        array[position] = .thinking(.init(
+                            thinking: thinking.thinking + (delta.thinking ?? ""),
+                            signature: delta.signature.map { (thinking.signature ?? "") + $0 } ?? thinking.signature))
+                    }
+                default: break
                 }
-            } else {
-                if let partial_text = delta.text {
-                    array.append(.text(.init(text: partial_text)))
-                }
-                if delta.type == "tool_use", let id = delta.id, let name = delta.name {
-                    // This is kind of a hack, the api returns an empty json object for the "input" key, but then returns a string for "partial_json", so we ignore the "input" key when streaming.
-                    array.append(.toolUse(.init(id: id, name: name, input: "")))
-                }
+            } else if positions[index] == nil, let partial_text = delta.text {
+                // A text delta with no `content_block_start` before it still opens a block.
+                positions[index] = array.count
+                array.append(.text(.init(text: partial_text)))
             }
         }
-        return Anthropic.MessageResponse(content: .array(array), id: message.id, model: message.model, role: message.role, stop_reason: message.stop_reason ?? next.stream?.delta?.stop_reason, stop_sequence: message.stop_sequence ?? next.stream?.delta?.stop_sequence, type: next.messageInfo?.type ?? message.type, usage: usage)
+        var combined = Anthropic.MessageResponse(content: .array(array), id: message.id, model: message.model, role: message.role, stop_reason: message.stop_reason ?? next.stream?.delta?.stop_reason, stop_sequence: message.stop_sequence ?? next.stream?.delta?.stop_sequence, type: next.messageInfo?.type ?? message.type, usage: usage)
+        combined.streamBlockPositions = positions
+        return combined
+    }
+
+    private static let unmodelledBlock = -1
+
+    /// The block a `content_block_start` event opens, or nil for a type that is not modelled.
+    private static func startingBlock(for delta: Delta) -> Anthropic.Content.ContentType? {
+        switch delta.type {
+        case "text":
+            return .text(.init(text: delta.text ?? ""))
+        case "tool_use":
+            guard let id = delta.id, let name = delta.name else { return nil }
+            // This is kind of a hack, the api returns an empty json object for the "input" key, but then returns a string for "partial_json", so we ignore the "input" key when streaming.
+            return .toolUse(.init(id: id, name: name, input: ""))
+        case "thinking":
+            return .thinking(.init(thinking: delta.thinking ?? "", signature: delta.signature))
+        case "redacted_thinking":
+            return delta.data.map { .redactedThinking(.init(data: $0)) }
+        default:
+            return nil
+        }
     }
 }
 

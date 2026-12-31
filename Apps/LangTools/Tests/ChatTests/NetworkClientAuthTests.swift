@@ -1033,6 +1033,37 @@ final class NetworkClientGenerationSettingsTests: XCTestCase {
         }
     }
 
+    /// These models answer HTTP 400 to a non-default temperature, top_p or top_k, so saved
+    /// values for them must never reach the request.
+    func testAlwaysThinkingClaudeModelsOmitSamplingOverrides() throws {
+        let client = makeClient()
+        let settings = try ChatGenerationSettings(maxOutputTokens: 2_048, temperature: 0.3, topP: 0.9, topK: 40, stop: ["END"])
+        for modelID in ["claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2", "claude-mythos-5-2"] {
+            let object = try encodedRequest(client.request(
+                messages: testMessages,
+                model: .anthropic(try XCTUnwrap(Anthropic.Model(rawValue: modelID))),
+                generationSettings: settings
+            ))
+            XCTAssertEqual(object["model"] as? String, modelID)
+            XCTAssertNil(object["temperature"], modelID)
+            XCTAssertNil(object["top_p"], modelID)
+            XCTAssertNil(object["top_k"], modelID)
+            XCTAssertNil(object["tool_choice"], modelID)
+            XCTAssertNil(object["thinking"], modelID)
+            XCTAssertEqual(object["max_tokens"] as? Int, 2_048, modelID)
+            XCTAssertEqual(object["stop_sequences"] as? [String], ["END"], modelID)
+        }
+
+        let older = try encodedRequest(client.request(
+            messages: testMessages,
+            model: .anthropic(try XCTUnwrap(Anthropic.Model(rawValue: "claude-sonnet-5-5"))),
+            generationSettings: settings
+        ))
+        XCTAssertEqual(older["temperature"] as? Double, 0.3)
+        XCTAssertEqual(older["top_p"] as? Double, 0.9)
+        XCTAssertEqual(older["top_k"] as? Int, 40)
+    }
+
     func testCohereUsesItsNativeChatAPIWithTopK() throws {
         let settings = try ChatGenerationSettings(temperature: 0.3, topK: 40)
         let request = try XCTUnwrap(makeClient().request(messages: testMessages, model: .compatible(.cohere, "command-a-03-2025"), generationSettings: settings) as? Cohere.ChatRequest)

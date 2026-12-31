@@ -88,6 +88,16 @@ public protocol LangToolsToolMessage: Codable {
     var tool_selection: [ToolSelection]? { get }
     init(tool_selection: [ToolSelection])
     static func messages(for tool_results: [ToolResult]) -> [Self]
+    /// The assistant turn to send back ahead of tool results, given the model's own turn
+    /// (`self`) and the tool calls that got a result. Defaults to a message holding only
+    /// those calls; providers override it to keep content they must receive back.
+    func toolReplayMessage(for tool_selection: [ToolSelection]) -> Self
+}
+
+extension LangToolsToolMessage {
+    public func toolReplayMessage(for tool_selection: [ToolSelection]) -> Self {
+        Self(tool_selection: tool_selection)
+    }
 }
 
 public protocol LangToolsRole: Codable, Hashable {

@@ -9,6 +9,7 @@ import XCTest
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+import LangTools
 @testable import TestUtils
 @testable import Anthropic
 
@@ -241,16 +242,19 @@ class AnthropicTests: XCTestCase {
 
     // MARK: - Content Block Decoding
 
-    /// Pins the strict `type`-dispatch decoding of content blocks: an unknown `type` must throw
-    /// rather than being silently accepted (the old try-each-shape fallback could misdecode it
-    /// as text). Guards against a fixture or API change reintroducing lenient decoding.
-    func testContentBlockDecodingRejectsUnknownType() {
+    /// Pins the strict `type`-dispatch decoding of content blocks: an unknown `type` is kept
+    /// as raw JSON and never accepted as text (the old try-each-shape fallback could misdecode
+    /// it as text). It no longer throws, because one unmodelled block made a whole response
+    /// undecodable. Guards against a fixture or API change reintroducing lenient decoding.
+    func testContentBlockDecodingKeepsUnknownTypeAsRawJSON() throws {
         let unknown = #"[{"type":"bogus","text":"hi"}]"#.data(using: .utf8)!
-        XCTAssertThrowsError(try JSONDecoder().decode([Anthropic.Message.Content.ContentType].self, from: unknown)) { error in
-            guard case DecodingError.dataCorrupted = error else {
-                return XCTFail("Expected dataCorrupted for unknown content type, got \(error)")
-            }
+        let blocks = try JSONDecoder().decode([Anthropic.Message.Content.ContentType].self, from: unknown)
+        guard case .unknown(let json) = blocks.first else {
+            return XCTFail("Expected the unknown block to be preserved, got \(blocks)")
         }
+        XCTAssertEqual(json, try JSON(string: #"{"type":"bogus","text":"hi"}"#))
+        XCTAssertNil(blocks[0].textContentType)
+        XCTAssertNil(Anthropic.Content.array(blocks).string)
     }
 
     /// A block with no `type` field must also throw — it previously decoded as TextContent via

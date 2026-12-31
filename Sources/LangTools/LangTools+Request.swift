@@ -242,9 +242,9 @@ extension LangToolsToolCallingRequest {
         }
         guard !tool_results.isEmpty else { return nil }
         var results: [Message] = []
-        if response.message != nil {
+        if let message = response.message {
             let toolSelectionsWithResult = tool_selections.filter({ tool_results.map{ $0.tool_selection_id }.contains($0.id) })
-            results.append(Message(tool_selection: toolSelectionsWithResult))
+            results.append((message as? Message)?.toolReplayMessage(for: toolSelectionsWithResult) ?? Message(tool_selection: toolSelectionsWithResult))
         }
         results.append(contentsOf: Message.messages(for: tool_results))
         return updating(messages: messages + results)
