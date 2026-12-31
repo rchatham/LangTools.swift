@@ -264,12 +264,13 @@ public extension Model {
             guard let bound = Self.anthropicGenerationModelBounds[model.rawValue] else {
                 return Self.unsupportedGenerationCapabilities
             }
+            let acceptsSampling = !Self.anthropicFixedSamplingModels.contains(model.rawValue)
             return .init(
                 maximumOutputField: .anthropicMaxTokens,
                 maximumOutputTokenBound: bound,
-                supportsTemperature: true,
-                supportsTopP: true,
-                supportsTopK: true,
+                supportsTemperature: acceptsSampling,
+                supportsTopP: acceptsSampling,
+                supportsTopK: acceptsSampling,
                 supportsStop: true,
                 contextWindowTokens: Self.anthropicContextWindows[model.rawValue]
             )
@@ -428,6 +429,13 @@ public extension Model {
         "gpt-5.5": 128_000, "gpt-5.5-pro": 128_000,
     ]
 
+    // Extended thinking is always on for these models, and they answer HTTP 400 to a
+    // non-default temperature, top_p or top_k. claude-mythos-5-2 is the same underlying
+    // model as claude-fable-5-2.
+    private static let anthropicFixedSamplingModels: Set<String> = [
+        "claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2", "claude-mythos-5-2",
+    ]
+
     // Anthropic's model overview is the source for the 4.5 and 4.6 output limits.
     // Older IDs retain the existing conservative bound rather than inheriting a family limit.
     // https://platform.claude.com/docs/en/models/overview
@@ -441,6 +449,7 @@ public extension Model {
         "claude-opus-5-5": 128_000, "claude-sonnet-5-5": 128_000,
         "claude-haiku-5-5": 128_000,
         "claude-fable-5-2": 128_000, "claude-mythos-5-2": 128_000,
+        "claude-opus-5-6": 128_000, "claude-sonnet-5-6": 128_000,
         "claude-opus-4-5-20251101": 64_000, "claude-sonnet-4-5-latest": 64_000,
         "claude-sonnet-4-5-20250929": 64_000, "claude-haiku-4-5-latest": 64_000,
         "claude-haiku-4-5-20251001": 64_000,
@@ -519,6 +528,7 @@ public extension Model {
         "claude-opus-5-5": 1_000_000, "claude-sonnet-5-5": 1_000_000,
         "claude-haiku-5-5": 1_000_000,
         "claude-fable-5-2": 1_000_000, "claude-mythos-5-2": 1_000_000,
+        "claude-opus-5-6": 1_000_000, "claude-sonnet-5-6": 1_000_000,
         "claude-opus-4-5-20251101": 200_000, "claude-sonnet-4-5-latest": 200_000,
         "claude-sonnet-4-5-20250929": 200_000, "claude-haiku-4-5-latest": 200_000,
         "claude-haiku-4-5-20251001": 200_000,

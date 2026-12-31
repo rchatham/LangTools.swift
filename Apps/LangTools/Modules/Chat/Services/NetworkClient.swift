@@ -62,6 +62,26 @@ extension NetworkClientProtocol {
     }
 }
 
+/// The text the chat shows for each provider response of one request, in order.
+struct ChatResponseText {
+    static let anthropicRefusalNotice = "Claude declined to respond to this request."
+
+    private var hasShownText = false
+    private var hasShownRefusal = false
+
+    /// A Claude refusal (`stop_reason` of `refusal`) has empty or partial content, so it
+    /// gets a notice, after any text already shown, instead of reading as a blank reply.
+    mutating func text(for response: any LangToolsStreamableResponse) -> String? {
+        let text = response.content?.text
+        let hasText = !(text ?? "").isEmpty
+        defer { if hasText { hasShownText = true } }
+        guard !hasShownRefusal, (response as? Anthropic.MessageResponse)?.isRefusal == true else { return text }
+        hasShownRefusal = true
+        let notice = Self.anthropicRefusalNotice
+        return hasText || hasShownText ? (text ?? "") + "\n\n" + notice : notice
+    }
+}
+
 public class NetworkClient: NSObject, ConversationAwareNetworkClientProtocol {
     public static let shared: NetworkClientProtocol = NetworkClient()
 
@@ -130,7 +150,8 @@ public class NetworkClient: NSObject, ConversationAwareNetworkClientProtocol {
         let toolchain = try toolchain(for: model, endpoint: endpoint)
         do {
             let response = try await toolchain.perform(request: directRequest(messages: messages, model: model, tools: tools, toolChoice: toolChoice, toolEventHandler: toolEventHandler))
-            guard let text = response.content?.text else { throw NetworkError.unexpectedResponseFormat }
+            var responseText = ChatResponseText()
+            guard let text = responseText.text(for: response) else { throw NetworkError.unexpectedResponseFormat }
             return Message(text: text, role: .assistant)
         } catch { throw endpoint?.actionableError(error) ?? error }
     }
@@ -171,7 +192,8 @@ public class NetworkClient: NSObject, ConversationAwareNetworkClientProtocol {
         let toolchain = try toolchain(for: model, endpoint: endpoint)
         let responses = try toolchain.stream(request: directRequest(messages: messages, model: model, stream: stream, tools: tools, toolChoice: toolChoice, toolEventHandler: toolEventHandler))
         guard let endpoint, endpoint.isHelper else {
-            return responses.compactMapAsyncThrowingStream { $0.content?.text }
+            var responseText = ChatResponseText()
+            return responses.compactMapAsyncThrowingStream { responseText.text(for: $0) }
         }
         return AsyncThrowingStream { continuation in
             let task = Task {

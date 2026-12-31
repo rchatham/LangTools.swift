@@ -39,9 +39,15 @@ final class ModelGenerationCapabilitiesTests: XCTestCase {
         "claude-opus-5-5": 128_000, "claude-sonnet-5-5": 128_000,
         "claude-haiku-5-5": 128_000,
         "claude-fable-5-2": 128_000, "claude-mythos-5-2": 128_000,
+        "claude-opus-5-6": 128_000, "claude-sonnet-5-6": 128_000,
         "claude-opus-4-5-20251101": 64_000, "claude-sonnet-4-5-latest": 64_000,
         "claude-sonnet-4-5-20250929": 64_000, "claude-haiku-4-5-latest": 64_000,
         "claude-haiku-4-5-20251001": 64_000,
+    ]
+    /// Extended thinking is always on for these, and they answer HTTP 400 to a
+    /// non-default temperature, top_p or top_k.
+    private let fixedSamplingAnthropic: Set<String> = [
+        "claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2", "claude-mythos-5-2",
     ]
     private let geminiBounds: [String: Int] = [
         "gemini-3-pro-preview": 65_536, "gemini-3-flash-preview": 65_536,
@@ -151,15 +157,31 @@ final class ModelGenerationCapabilitiesTests: XCTestCase {
                 anthropicBounds[providerModel.rawValue] ?? 4_096,
                 providerModel.rawValue
             )
-            XCTAssertTrue(capabilities.supportsTemperature, providerModel.rawValue)
-            XCTAssertTrue(capabilities.supportsTopP, providerModel.rawValue)
-            XCTAssertTrue(capabilities.supportsTopK, providerModel.rawValue)
+            let acceptsSampling = !fixedSamplingAnthropic.contains(providerModel.rawValue)
+            XCTAssertEqual(capabilities.supportsTemperature, acceptsSampling, providerModel.rawValue)
+            XCTAssertEqual(capabilities.supportsTopP, acceptsSampling, providerModel.rawValue)
+            XCTAssertEqual(capabilities.supportsTopK, acceptsSampling, providerModel.rawValue)
             XCTAssertFalse(capabilities.supportsFrequencyPenalty, providerModel.rawValue)
             XCTAssertFalse(capabilities.supportsPresencePenalty, providerModel.rawValue)
             XCTAssertFalse(capabilities.supportsSeed, providerModel.rawValue)
             XCTAssertTrue(capabilities.supportsStop, providerModel.rawValue)
         }
         XCTAssertEqual(Set(Anthropic.Model.allCases.map(\.rawValue)).intersection(anthropicBounds.keys), Set(anthropicBounds.keys))
+        XCTAssertTrue(fixedSamplingAnthropic.isSubset(of: Set(Anthropic.Model.allCases.map(\.rawValue))))
+    }
+
+    func testAlwaysThinkingClaudeModelsOfferOnlyMaxTokensAndStopSequences() throws {
+        for modelID in fixedSamplingAnthropic.sorted() {
+            let capabilities = Model.anthropic(try XCTUnwrap(Anthropic.Model(rawValue: modelID))).generationCapabilities
+            XCTAssertFalse(capabilities.supportsTemperature, modelID)
+            XCTAssertFalse(capabilities.supportsTopP, modelID)
+            XCTAssertFalse(capabilities.supportsTopK, modelID)
+            XCTAssertTrue(capabilities.supportsStop, modelID)
+            XCTAssertEqual(capabilities.maximumOutputField, .anthropicMaxTokens, modelID)
+            XCTAssertEqual(capabilities.maximumOutputTokenBound, 128_000, modelID)
+            XCTAssertEqual(capabilities.contextWindowTokens, 1_000_000, modelID)
+            XCTAssertNil(capabilities.unsupportedReason, modelID)
+        }
     }
 
     func testXAIModelsAreExhaustivelyClassifiedWithAppGuard() {
