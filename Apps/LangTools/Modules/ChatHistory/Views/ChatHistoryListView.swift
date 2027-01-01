@@ -250,6 +250,7 @@ public extension ChatHistoryListView where Header == EmptyView {
 public struct ChatHistoryRow: View {
     public let conversation: ConversationRecord
     @Environment(\.chatHistoryListAppearance) private var appearance
+    @Environment(\.chatHistoryRowAccessory) private var accessory
 
     public init(conversation: ConversationRecord) {
         self.conversation = conversation
@@ -257,10 +258,15 @@ public struct ChatHistoryRow: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(conversation.title)
-                .font(.headline)
-                .foregroundStyle(appearance.resolvedTitleForeground)
-                .lineLimit(1)
+            HStack(spacing: 8) {
+                if let mark = accessory?.content(conversation) {
+                    mark
+                }
+                Text(conversation.title)
+                    .font(appearance.resolvedTitleFont)
+                    .foregroundStyle(appearance.resolvedTitleForeground)
+                    .lineLimit(1)
+            }
             if let preview = conversation.lastMessagePreview {
                 Text(preview)
                     .font(.subheadline)

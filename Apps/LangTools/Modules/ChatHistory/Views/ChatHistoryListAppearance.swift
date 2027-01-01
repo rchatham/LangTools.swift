@@ -35,6 +35,8 @@ public struct ChatHistoryListAppearance: Equatable, Sendable {
     public var selectedRowBackground: Color?
     /// A row's title.
     public var titleForeground: Color?
+    /// The font of a row's title.
+    public var titleFont: Font?
     /// A row's preview and time.
     public var secondaryForeground: Color?
 
@@ -45,7 +47,8 @@ public struct ChatHistoryListAppearance: Equatable, Sendable {
         badgeCornerRadius: CGFloat? = nil,
         selectedRowBackground: Color? = nil,
         titleForeground: Color? = nil,
-        secondaryForeground: Color? = nil
+        secondaryForeground: Color? = nil,
+        titleFont: Font? = nil
     ) {
         self.rowBackground = rowBackground
         self.badgeForeground = badgeForeground
@@ -54,6 +57,7 @@ public struct ChatHistoryListAppearance: Equatable, Sendable {
         self.selectedRowBackground = selectedRowBackground
         self.titleForeground = titleForeground
         self.secondaryForeground = secondaryForeground
+        self.titleFont = titleFont
     }
 
     /// The list's own look.
@@ -80,11 +84,29 @@ extension ChatHistoryListAppearance {
 
     var resolvedSecondaryForeground: Color { secondaryForeground ?? .secondary }
 
+    var resolvedTitleFont: Font { titleFont ?? .headline }
+
     /// The background for one row of a list drawn in `style`.
     func rowBackground(isSelected: Bool, style: ChatHistoryListStyle) -> Color? {
         if isSelected, style == .stack, let selectedRowBackground { return selectedRowBackground }
         return rowBackground
     }
+}
+
+// MARK: - Row accessory
+
+/// A view a host draws before a row's title, such as a mark for the conversation's
+/// color or owner. Returning `nil` draws nothing for that row.
+public struct ChatHistoryRowAccessory: Sendable {
+    let content: @MainActor @Sendable (ConversationRecord) -> AnyView?
+
+    public init(_ content: @escaping @MainActor @Sendable (ConversationRecord) -> AnyView?) {
+        self.content = content
+    }
+}
+
+private struct ChatHistoryRowAccessoryKey: EnvironmentKey {
+    static let defaultValue: ChatHistoryRowAccessory? = nil
 }
 
 // MARK: - Environment
@@ -98,11 +120,24 @@ extension EnvironmentValues {
         get { self[ChatHistoryListAppearanceKey.self] }
         set { self[ChatHistoryListAppearanceKey.self] = newValue }
     }
+
+    public var chatHistoryRowAccessory: ChatHistoryRowAccessory? {
+        get { self[ChatHistoryRowAccessoryKey.self] }
+        set { self[ChatHistoryRowAccessoryKey.self] = newValue }
+    }
 }
 
 extension View {
     /// Sets the row colors of a ``ChatHistoryListView`` in this hierarchy.
     public func chatHistoryListAppearance(_ appearance: ChatHistoryListAppearance) -> some View {
         environment(\.chatHistoryListAppearance, appearance)
+    }
+
+    /// Draws `content` before the title of each row of a ``ChatHistoryListView`` in
+    /// this hierarchy. The title and its accessory share one line.
+    public func chatHistoryRowAccessory(
+        _ content: @escaping @MainActor @Sendable (ConversationRecord) -> AnyView?
+    ) -> some View {
+        environment(\.chatHistoryRowAccessory, ChatHistoryRowAccessory(content))
     }
 }
