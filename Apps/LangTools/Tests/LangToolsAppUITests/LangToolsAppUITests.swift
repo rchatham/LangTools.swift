@@ -86,6 +86,12 @@ final class LangToolsAppUITests: XCTestCase {
         let bar = app.navigationBars.firstMatch
         bar.buttons.element(boundBy: bar.buttons.count - 1).tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+        // Settings lists its sections as rows; History holds the retention picker.
+        let historyRow = app.buttons["History"].firstMatch
+        if historyRow.waitForExistence(timeout: 5) {
+            historyRow.tap()
+            XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
+        }
 
         // Scroll in short drags until the retention row is fully on screen.
         let keep = app.descendants(matching: .any)
